@@ -145,7 +145,6 @@ func relocate():
 func _process(dt):
     timer+=dt
     tick+=dt
-    if cycle:hour=fposmod(hour+dt/45.,24.)
     if tick>.32:
         tick=0.
         relocate()

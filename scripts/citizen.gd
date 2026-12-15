@@ -32,6 +32,7 @@ var chatter=false
 var demo=false
 var hp=100
 var carrier=0
+var officer=false
 
 func create(g,k,p,client=false):
     game=g
@@ -45,10 +46,20 @@ func create(g,k,p,client=false):
     speed_base=rng.randf_range(1.34,2.1)
     rig=Cast.new()
     add_child(rig)
-    rig.create(k)
+    rig.create(83+8*(k%4) if officer else k)
+    if officer:
+        rig.actor.set_instance_shader_parameter("jacket",Color("153c76"))
+        rig.actor.set_instance_shader_parameter("accent",Color("4886dc"))
+        rig.actor.set_instance_shader_parameter("trousers",Color("142945"))
+        var badge=BoneAttachment3D.new()
+        rig.sk.add_child(badge)
+        badge.bone_name="Body"
+        Art.box(badge,Vector3(.105,.128,.045),Vector3(-.14,.36,-.195),Art.surface("ffd858"))
+        Art.label3(badge,"ПОЛИЦИЯ",Vector3(0,.35,.235),.084)
     reset()
 
 func reset():
+    visible=true
     hp=100
     carrier=0
     $Capsule.disabled=false
@@ -82,6 +93,11 @@ func reset():
         state=4
         rotation.y=PI*.5 if position.x>0 else -PI*.5
     rig.visible=true
+    if officer:
+        visible=false
+        collision_layer=0
+        collision_mask=0
+        $Capsule.disabled=true
 
 func frightease():
     fright=0.
@@ -108,7 +124,7 @@ func stand():
         seat=-1
 
 func panic(where,loud=false):
-    if rig.flail or remote:return
+    if officer or not visible or rig.flail or remote:return
     if game and not game.menu_mode and not loud and game.peaceful(where):return
     var first=fright<=0.
     stand()
@@ -197,7 +213,10 @@ func plan():
     decision=rng.randf_range(5.4,11.3)
 
 func _physics_process(dt):
-    if not rig or not game:return
+    if not visible or not rig or not game:return
+    if officer and not rig.flail:
+        rig.animate(dt,0.,false,true,0,false)
+        return
     var cam=get_viewport().get_camera_3d()
     if not cam:return
     var distance=cam.global_position.distance_squared_to(position)

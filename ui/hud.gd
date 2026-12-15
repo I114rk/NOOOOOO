@@ -42,6 +42,23 @@ func render_game():
     var p=game.player
     var gun=p.gun
     var car=game.drive_id>=0
+    var patrol=game.patrol
+    if patrol.restart_at>=0.:
+        shade(.53)
+        var caught=tr2("Патруль заметил хлопушку","Patrol spotted your popper") if patrol.reason=="item" else tr2("Патруль заметил тело рядом","Patrol spotted a body nearby")
+        center(caught,0,cy-16,w,41,SALMON,HEAD,5)
+        center(tr2("Раунд начнётся заново","Restarting round"),0,cy+44,w,28,PAPER,HEAD,4)
+        return
+    var eta=maxi(0,ceili(patrol.next_at-game.game_clock))
+    var status=tr2("Патруль через %d:%02d","Patrol in %d:%02d")%[eta/60,eta%60]
+    if patrol.visible:status=tr2("Патруль в городе","Patrol on duty")
+    rect(35,235,255,42,BACK,12)
+    var flash=patrol.visible and int(now*6.)%2==0
+    draw_circle(Vector2(57,256),7,SALMON if flash else Color("58acff"),true,-1,true)
+    text(status,76,263,19,PAPER,HEAD,207)
+    if patrol.visible and not p.bare and game.sitting<0:
+        var key=Prefs.keyname("duck" if car else "swap")
+        text(key+tr2("   Убрать хлопушку","   Holster"),36,308,21,GOLD,HEAD,310,HORIZONTAL_ALIGNMENT_LEFT,4)
     if net.pvp and game.units.has(net.me):
         var me=game.units[net.me]
         rect(35,169,221,53,BACK,14)
@@ -141,7 +158,7 @@ func render_game():
                 right(msg,w-320,h-134,279,21,GOLD,HEAD,5)
     if Input.is_action_pressed("scores"):scores(false)
 
-func vehicle_hud(_p,w,h):
+func vehicle_hud(p,w,h):
     var car=game.city.cars[game.drive_id]
     var speed=roundi(absf(car.speed)*3.6)
     var cx=w*.5
@@ -150,9 +167,11 @@ func vehicle_hud(_p,w,h):
     text(str(speed),54,h-63,49,PAPER,HEAD,109)
     text(tr2("км/ч","km/h"),167,h-66,23,SKY,HEAD)
     text("R" if car.speed<-.1 else "D",273,h-65,31,GOLD,HEAD)
+    if car.cargo>=0:text(tr2("Багажник занят","Trunk occupied"),41,h-172,21,GOLD,HEAD,294,HORIZONTAL_ALIGNMENT_LEFT,4)
     if Prefs.cfg.hints:
         var hint=tr2("%s  камера     %s  гудок     %s  выйти","%s  camera     %s  horn     %s  exit")%[Prefs.keyname("camera"),Prefs.keyname("horn"),Prefs.keyname("interact")]
         var aim=tr2("%s  огонь    %s  прицел","%s  fire    %s  aim")%[Prefs.keyname("blast"),Prefs.keyname("aim")]
+        if p.bare:aim=Prefs.keyname("duck")+tr2("  достать хлопушку","  draw popper")
         if not game.passenger:aim+=tr2("     %s  тормоз","     %s  brake")%Prefs.keyname("jump")
         rect(cx-303,h-128,606,93,BACK,16)
         center(hint,cx-289,h-89,578,22,PAPER)
@@ -247,6 +266,11 @@ func map_page():
         if ride.driver!=0:continue
         var q=map_coord(mid,ride.position)
         rect(q.x-5,q.y-4,10,8,SKY,2)
+    if game.patrol.visible:
+        var q=map_coord(mid,game.patrol.position)
+        draw_circle(q,12,INK,true,-1,true)
+        draw_circle(q,9,SALMON if int(now*6.)%2 else Color("58acff"),true,-1,true)
+        center(tr2("Патруль","Patrol"),q.x-65,q.y-17,130,18,PAPER,HEAD,4)
     for id in game.units:
         var u=game.units[id]
         var q=map_coord(mid,u.pos)

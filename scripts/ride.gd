@@ -32,6 +32,19 @@ var received=false
 var label=""
 var headlights=[]
 var tick=0.
+var cargo=-1
+var shove=Vector3.ZERO
+var pushed_by=0
+
+func trunk():
+    return global_transform*Vector3(0,.82,2.24)
+
+func push_car(direction,amount,source):
+    shove=(shove+direction*amount).limit_length(19.)
+    pushed_by=source
+    dirty=2.
+    active=true
+    set_physics_process(true)
 
 func setup(g,id,at,ang,color,bus):
     game=g
@@ -123,6 +136,9 @@ func remote(tr,amount,angle,stop):
     if position.distance_squared_to(target.origin)>180.:transform=target
 
 func reset():
+    cargo=-1
+    shove=Vector3.ZERO
+    pushed_by=0
     if sound:sound.stop()
     if beams:beams.visible=false
     if hatch:hatch.visible=false
@@ -189,6 +205,7 @@ func _physics_process(dt):
     velocity.y=0.
     if absf(speed)>.05:dirty=1.86
     var old=position
+    velocity+=shove
     var approach=velocity
     move_and_slide()
     position.y=initial.origin.y
@@ -197,6 +214,20 @@ func _physics_process(dt):
     for i in get_slide_collision_count():
         var hit=get_slide_collision(i)
         var obj=hit.get_collider()
+        if obj and obj.has_meta("car"):
+            var n=hit.get_normal().slide(Vector3.UP).normalized()
+            var closing=(obj.velocity+obj.shove-approach).dot(n)
+            if closing>7.:
+                var ratio=(1.65 if van else 1.)/(1.65 if obj.van else 1.)
+                var transfer=closing*1.12/(1.+ratio)
+                obj.push_car(-n,transfer*ratio,driver if driver else pushed_by)
+                speed+=n.dot(front)*transfer
+                velocity=approach+n*transfer
+                shove=Vector3.ZERO
+                dirty=2.
+                Sound.at("metal",hit.get_position(),-2.,.72)
+                game.fx.spray(hit.get_position(),n,"paper",14)
+                break
         if obj and obj.has_method("threshold"):
             var loss=game.fixture_hit(obj,hit.get_position(),hit.get_normal(),approach,self)
             if loss>0.:
@@ -220,10 +251,16 @@ func _physics_process(dt):
             velocity=front*speed
         else:speed=move_toward(speed,0.,impact*dt*5.)
         break
-    if absf(speed)>1.65:game.car_contacts(self,front*signf(speed))
+    if shove!=Vector3.ZERO:
+        if get_slide_collision_count():shove=shove.slide(get_slide_collision(0).get_normal()).slide(Vector3.UP)
+        velocity-=shove
+        shove=shove.move_toward(Vector3.ZERO,dt*9.)
+    var motion=front*speed+shove
+    if motion.length()>1.65:game.car_contacts(self,motion.normalized(),motion.length())
+    if shove==Vector3.ZERO:pushed_by=0
     frame.rotation.x=lerpf(frame.rotation.x,clampf((speed-prev)*.13,-.084,.044),dt*7.)
     visual(dt)
-    if driver==0 and absf(speed)<.02 and velocity.length_squared()<.059:
+    if driver==0 and shove==Vector3.ZERO and absf(speed)<.02 and velocity.length_squared()<.059:
         active=false
         dirty=2.
         set_physics_process(false)

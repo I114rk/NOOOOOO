@@ -1,5 +1,6 @@
 extends Node3D
 const Cast=preload("res://scripts/cast.gd")
+const NPC=preload("res://scenes/NPC.tscn")
 const SHOOT=1
 const GRAB=2
 const DROP=3
@@ -9,6 +10,9 @@ const BEEP=6
 const RESCUE=7
 const PING=8
 const PERK=11
+const TRUNK=12
+var trunk_id=-1
+var patrol
 var duck_returns={}
 var barrel_returns={}
 var found={}
@@ -90,6 +94,16 @@ var running_state=0
 var recent_hit_id=-1
 var duration=0.
 var nicknames=[]
+
+func ensure_crowd(count):
+    while crowd.size()<count:
+        var i=crowd.size()
+        var a=NPC.instantiate()
+        stage.add_child(a)
+        a.officer=i>=city.locals.size()
+        a.create(self,i,Vector3(0,-20,0) if a.officer else city.locals[i],city.is_replica)
+        if a.officer:patrol.roster.append(a)
+        crowd.append(a)
 
 func create_unit(id):
     var i=link.slots.get(id,link.members.keys().find(id))
@@ -267,6 +281,7 @@ func npc_packet():
 
 func send_world(id):
     if not units.has(id):return
+    link.direct(id,"roster_size",[crowd.size()])
     var taken=[]
     var broken=[]
     var people=[]
@@ -281,6 +296,9 @@ func send_world(id):
         var u=units[uid]
         ranks.append([uid,u.score,u.xp,u.car,u.role,u.hold,u.bench,u.pos,u.yaw,u.hp,u.max_hp])
     link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left,found.keys()])
+    for car in city.cars:
+        if car.cargo>=0:link.direct(id,"cargo",[car.idx,car.cargo])
+    link.direct(id,"patrol_state",patrol.snapshot())
     for index in barrel_returns:link.direct(id,"spent",[index])
     send_fixtures(0,id)
     for offset in range(0,city.props.size(),23):
@@ -333,7 +351,10 @@ func send_tick(frame):
     if menu_mode:return
     link.send_stream(0,replay_pose())
     if frame%2==0:
-        link.send_stream(1,npc_packet())
+        var people=npc_packet()
+        link.send_stream(1,people.slice(0,300))
+        if people.size()>300:link.send_stream(5,people.slice(300))
+        if patrol.visible:link.send_stream(4,patrol.packet())
         if not city.fallen.is_empty():send_fixtures(frame)
     var car_buf=PackedFloat32Array()
     for car in city.cars:
@@ -367,20 +388,22 @@ func accept_stream(packet,buf):
             for i in range(0,buf.size(),9):
                 var id=(int(buf[i])<<16)|int(buf[i+1])
                 if id!=link.me:receive_pose(id,buf.slice(i+2,i+9),false)
-        1:
-            if buf.size()!=crowd.size()*6:return
-            for a in crowd:
-                var i=a.idx*6
+        1,5:
+            var start=0 if packet==1 else 50
+            if buf.size()%6 or start+buf.size()/6>crowd.size():return
+            for i in range(0,buf.size(),6):
+                var a=crowd[start+i/6]
                 a.net_pos=Vector3(buf[i],buf[i+1],buf[i+2])
                 a.net_speed=buf[i+4]
-                if not a.rig.flail:
+                if not a.rig.flail and not a.officer:
                     if a.net_pos.distance_squared_to(a.position)>80.:a.position=a.net_pos
                     a.net_yaw=buf[i+3]
                     a.state=int(buf[i+5])
         2:apply_cars(buf)
+        4:patrol.receive(buf)
         3:
             if buf.size()==2:
-                if absf(env.hour-buf[0])>.033:env.set_time(buf[0],env.cycle)
+                if absf(env.hour-buf[0])>.033:env.hour=buf[0]
                 time_left=buf[1]
         _:
             if packet>=100:apply_fixtures(buf)

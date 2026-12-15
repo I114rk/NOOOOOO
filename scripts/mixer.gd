@@ -125,10 +125,12 @@ func say(who:int,pos:Vector3,line:int,urgent=false) -> bool:
         else:free=a
     if not free or playing>= (3 if urgent else 2):return false
     next_voice=now+(380 if urgent else (2400 if menu else 760))
-    free.stream=clip("voices/%d_%02d"%[(who/3)%2,line])
+    var recorded=who%3!=1
+    free.stream=clip("voices/%d_%02d"%[2 if recorded else (who/3)%2,line])
     free.global_position=pos
     free.volume_db=(-11. if menu else (0. if urgent else -3.2))
     free.pitch_scale=([.88,1.05,1.19,.96,1.11,.83,1.24][who%7])*randf_range(.96,1.05)
+    if recorded:free.pitch_scale=[1.,.96,1.045,1.025,.98][who%5]
     if not menu and d<23: spoken.emit(PHRASES[line],pos,who)
     if not silent:free.play()
     return true

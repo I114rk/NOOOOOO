@@ -103,7 +103,8 @@ func burst(index,spot,source,epoch):
 func bonk(id,dir,source=1,message="В полёт!",air=false,melee=false,where=null,damage=0):
     if menu_mode or not link.authority() or id<0 or id>=crowd.size():return
     var a=crowd[id]
-    if a.hp==0 or (a.rig.flail and damage==0):return
+    if not a.visible or a.hp==0 or (a.rig.flail and damage==0):return
+    if a.officer and not damage:return
     if damage>0:
         a.hp=maxi(0,a.hp-damage)
         if a.hp>0:
@@ -234,6 +235,19 @@ func authorize(id,op,a,b,p,dir):
         return
     if not u.ready or not u.hp:return
     match op:
+        TRUNK:
+            if a<0 or a>=city.cars.size() or u.car>=0 or u.bench>=0:return
+            var car=city.cars[a]
+            if not can_reach_trunk(car,eye(u)):return
+            if car.cargo<0 and u.hold>=city.props.size():
+                var index=u.hold-city.props.size()
+                if crowd[index].carrier!=id:return
+                link.distribute("hand",[id,-1])
+                link.distribute("cargo",[a,index])
+            elif car.cargo>=0 and u.hold<0:
+                var index=car.cargo
+                link.distribute("cargo",[a,-1])
+                link.distribute("hand",[id,city.props.size()+index])
         SHOOT:host_shot(id,a,p,dir)
         GRAB:
             if a<0 or a>=city.props.size()+crowd.size() or u.car>=0 or u.hold>=0 or u.bench>=0:return
@@ -351,6 +365,28 @@ func take_photo():
 func receive_event(type,data):
     if menu_mode:return
     match type:
+        "roster_size":ensure_crowd(data[0])
+        "patrol_state":patrol.sync(data)
+        "caught":
+            patrol.restart_at=game_clock+2.6
+            patrol.reason=data[0]
+            Sound.ui("timeout")
+        "cargo":
+            var car=city.cars[data[0]]
+            var storing=data[1]>=0
+            var body=crowd[data[1] if storing else car.cargo]
+            car.cargo=data[1]
+            body.carrier=0
+            body.hp=0
+            body.visible=not storing
+            body.rig.recover()
+            body.velocity=Vector3.ZERO
+            body.collision_layer=0
+            body.get_node("Capsule").disabled=true
+            if not storing:
+                body.position=car.trunk()+car.basis.z*.56-Vector3.UP*.54
+                body.throw_body(Vector3.ZERO)
+            Sound.at("door",car.trunk(),-5.,.85)
         "break_fixture":
             var body=city.fixtures[data[0]]
             if body.broken:return
@@ -514,6 +550,7 @@ func receive_event(type,data):
             for j in data[1]:city.set_broken(j,true)
             for pair in data[2]:
                 var npc=crowd[pair[0]]
+                npc.visible=true
                 npc.hp=pair[2]
                 npc.position=pair[1]-Vector3.UP*.78
                 npc.throw_body(Vector3.ZERO)
@@ -534,7 +571,8 @@ func receive_event(type,data):
                 u.max_hp=row[10]
             ducks=data[4]
             for index in data[7]:found[index]=true
-            env.set_time(data[5],link.room_cycle)
+            env.set_time(data[5] if link.room_cycle else link.room_hour,link.room_cycle)
+            env.hour=data[5]
             time_left=data[6]
         "initial_cars":apply_cars(data[0])
         "initial_props":apply_props(data[0])
@@ -573,7 +611,6 @@ func seat_event(id,idx,role,where,yaw):
     player.jumping=false
     player.sprinting=false
     player.dispersion=0.
-    player.fists(false)
     if not switch:
         hood=passenger
         if not rider:
@@ -585,7 +622,7 @@ func seat_event(id,idx,role,where,yaw):
         # Keep the camera model clear of the roof when looking down.
         player.gun.scale=Vector3.ONE*.52
         player.gun.hold=0.
-        player.gun.visible=true
+        player.gun.visible=not player.bare
         riding.make_current()
     ride_camera(.33)
     Sound.at("horn",car.position,-7.,1.32)
@@ -608,7 +645,7 @@ func detach_local(where,yaw):
     player.disabled=paused
     player.velocity=Vector3.ZERO
     player.jumping=false
-    player.gun.visible=true
+    player.gun.visible=not player.bare
     player.gun.hold=0.
 
 func ride_camera(dt):
@@ -636,9 +673,10 @@ func ride_camera(dt):
         riding.global_position=riding.global_position.lerp(head,1.-exp(-dt*21.))
         if riding.global_position.distance_to(focus)>.013:
             riding.look_at(focus-orbit.z*1.31+Vector3.UP*.45)
-    player.gun.visible=first
+    player.gun.visible=first and not player.bare
     player.gun.pose(dt,0.,clock*5.,Input.is_action_pressed("aim") and not paused,0.)
     if rider:
+        rider.empty_hands=player.bare
         rider.position=car.seat_center(int(passenger))
         rider.rotation.y=spin
         rider.visible=not first and rider.position.distance_squared_to(riding.position)>5.
@@ -673,30 +711,35 @@ func control_ride(dt):
     if Input.is_action_just_pressed("horn") and horn_cd<=0.:
         horn_cd=.49
         link.request(BEEP)
-    if Input.is_action_just_pressed("reload"):player.gun.reload()
-    if Input.is_action_just_pressed("inspect"):player.gun.peek()
-    if driving_since>.25 and Input.is_action_pressed("blast") and player.gun.fire():ride_fire()
+    if Input.is_action_just_pressed("duck") or (Input.is_action_just_pressed("swap") and not Input.is_action_just_pressed("camera")):
+        player.fists(not player.bare)
+    if Input.is_action_just_pressed("use_fist"):player.fists(true)
+    if Input.is_action_just_pressed("use_gun"):player.fists(false)
+    if not player.bare:
+        if Input.is_action_just_pressed("reload"):player.gun.reload()
+        if Input.is_action_just_pressed("inspect"):player.gun.peek()
+        if driving_since>.25 and Input.is_action_pressed("blast") and player.gun.fire():ride_fire()
     player.gun.physics(dt)
     if Input.is_action_just_pressed("ping"):ping_here()
     if not passenger and link.authority():car.input_state(Input.get_vector("west","east","north","south"),Input.is_action_pressed("jump"))
     if absf(car.speed)>2. and not passenger and not hood and not Input.is_action_pressed("aim") and not Input.is_action_pressed("blast") and Prefs.pad_look(dt)==Vector2.ZERO:
         cam_pan=cam_pan.lerp(Vector2.ZERO,1.-exp(-dt*1.41))
 
-func car_contacts(car,dir):
-    if not link.authority() or not car.driver:return
-    var speed=absf(car.speed)
+func car_contacts(car,dir,speed):
+    var source=car.driver if car.driver else car.pushed_by
+    if not link.authority() or not source:return
     for a in crowd:
-        if a.rig.flail:continue
+        if not a.visible or a.rig.flail:continue
         var local=car.to_local(a.position)
         if absf(local.x)<1.224 and absf(local.z)<2.438 and absf(local.y)<1.93:
-            if speed>3.1:bonk(a.idx,dir,car.driver,"Страховой случай!")
+            if speed>3.1:bonk(a.idx,dir,source,"Страховой случай!",false,false,null,100)
             else:a.panic(car.position)
         elif local.length_squared()<68. and a.fright<.6:a.panic(car.position)
     for b in city.props:
         if not b.active or b.held_by or b.immunity>0.:continue
         var d=car.to_local(b.position)
         if absf(d.x)<1.26 and absf(d.z)<2.564 and absf(d.y)<1.69:
-            b.toss((dir+Vector3.UP*.13).normalized(),minf(24.,speed+4.),car.driver)
+            b.toss((dir+Vector3.UP*.13).normalized(),minf(24.,speed+4.),source)
             Sound.at("card",b.position,-9.,1.13)
 
 func ping_here():
@@ -722,8 +765,16 @@ func team_pin(spot):
 
 func rescue():link.request(RESCUE)
 
+func can_reach_trunk(car,at):
+    if absf(car.speed)>.8 or car.shove.length()>.8 or car.to_local(at).z<1.6:return false
+    if at.distance_squared_to(car.trunk())>7.84:return false
+    var ray=PhysicsRayQueryParameters3D.create(at,car.trunk(),65,[car.get_rid()])
+    return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func interact(toss):
-    if sitting>=0:
+    if trunk_id>=0 and not toss:
+        link.request(TRUNK,trunk_id)
+    elif sitting>=0:
         link.request(GET_UP)
     elif held_id>=0:
         link.request(DROP,int(toss),0,Vector3.ZERO,-player.cam.global_basis.z)
@@ -731,10 +782,19 @@ func interact(toss):
     elif target>=0:link.request(USE,target)
 
 func context():
+    trunk_id=-1
     target=-1
     prop_id=-1
     prompt=""
     var bind=Prefs.keyname("interact")+"   "
+    if sitting<0 and (held_id<0 or held_id>=city.props.size()):
+        for car in city.cars:
+            if (held_id<0)==(car.cargo<0):continue
+            var at=player.cam.global_position
+            if not can_reach_trunk(car,at) or at.direction_to(car.trunk()).dot(-player.cam.global_basis.z)<.57:continue
+            trunk_id=car.idx
+            prompt=bind+(Prefs.loc("Спрятать в багажник","Stow in trunk") if held_id>=0 else Prefs.loc("Достать тело","Take body out"))
+            return
     if held_id>=0:
         prompt=Prefs.keyname("blast")+Prefs.loc("  Бросить    /    ","  Throw    /    ")+bind+Prefs.loc("Отпустить","Release")
         return

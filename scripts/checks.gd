@@ -43,6 +43,10 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--routes" in args:
+        await routes()
+    elif "--patrol" in args:
+        await patrol_test()
     elif "--pad" in args:
         await gamepad()
     elif "--barrels" in args:
@@ -135,7 +139,7 @@ func key(id,t=.075):
 
 func smoke():
     print("QA SMOKE")
-    check(game.crowd.size()==34,"34 NPC")
+    check(game.crowd.size()==34+game.patrol.roster.size(),"34 civilians and patrol")
     check(game.city.can_route(),"navigation ready")
     await snap("menu")
     await hit("play")
@@ -401,6 +405,12 @@ func pair():
                 break
         check(game.ducks==1,"host collect")
         await delay(1.24)
+        var old_epoch=net.epoch
+        game.patrol.next_at=game.game_clock
+        await physics(3)
+        place(game.patrol.position-game.patrol.basis.z*17.)
+        check(await wait_for(func():return net.epoch!=old_epoch and net.active.size()==1,5500),"host restart after patrol")
+        await delay(.4)
         game.back()
         await delay(.24)
     else:
@@ -413,6 +423,9 @@ func pair():
         check(await wait_for(func():return game.ducks==1,4100),"shared treasure")
         check(game.net_events>10,"received state stream")
         print("QA received ",game.net_events," score host=",game.units[1].score," ducks=",game.ducks)
+        var old_epoch=net.epoch
+        check(await wait_for(func():return game.patrol.reason=="item",3600),"patrol alert on guest")
+        check(await wait_for(func():return old_epoch!=net.epoch and game.ducks==0,4800),"guest restart after patrol")
         check(await wait_for(func():return ui.page=="lobby",5500),"host lobby reset")
     check(game.menu_mode and not net.live and net.members.size()==2,"back in lobby")
     if local_host:
@@ -489,6 +502,8 @@ func rejoin():
         launch_car(closest_fixture("lamp",Vector3(21.9,0,-44)),Vector3.FORWARD,18.)
         game.burst(barrel.idx,barrel.position,1,net.epoch)
         game.bonk(0,Vector3.BACK)
+        net.distribute("cargo",[1,6])
+        game.patrol.next_at=game.game_clock
         p.position=ride.exit_pos()
         net.request(game.USE,ride.mark)
         await delay(.26)
@@ -550,6 +565,8 @@ func rejoin():
         check(game.city.panes[0][2]>0.,"broken pane baseline")
         check(await wait_for(func():return not game.city.fallen.is_empty(),1500),"fallen fixture baseline")
         check(not barrel.active and not barrel.visible,"spent barrel baseline")
+        check(game.city.cars[1].cargo==6 and not game.crowd[6].visible,"trunk baseline")
+        check(game.patrol.visible and game.patrol.crew.size()==2,"patrol baseline")
         check(game.units[1].score>0 and game.units[1].xp>0,"score baseline")
         check(Prefs.cfg.wallet==0,"no payout for prior duck")
         check(await wait_for(func():return ride.position.distance_to(start)>.8,3500),"moving car baseline")
@@ -830,6 +847,96 @@ func effects():
         check(paint.active_count==0 and paint.drops.is_empty(),"all marks expired")
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
+
+func routes():
+    await hit("play")
+    await hit("start")
+    game.player.fists(true)
+    game.record_local()
+    var patrol=game.patrol
+    for turn in 4:
+        patrol.next_at=game.game_clock
+        patrol.step(.05)
+        for i in 3000:
+            if not patrol.visible:break
+            patrol.step(.05)
+        print("QA route ",turn," waypoint=",patrol.waypoint," at ",patrol.position," elapsed=",patrol.elapsed)
+        check(patrol.waypoint==patrol.ROUTE.size(),"complete shift "+str(turn))
+
+func patrol_test():
+    await hit("play")
+    net.apply_time(14.,false,0)
+    await hit("start")
+    await physics(8)
+    for i in 32:
+        var clip=Sound.clip("voices/2_%02d"%i)
+        check(clip and clip.get_length()>.24,"recorded voice "+str(i))
+    var patrol=game.patrol
+    check(patrol.next_at==90. and game.env.hour>14.,"clock runs with locked light")
+    var cars=game.city.cars
+    var car=cars[0]
+    var other=cars[1]
+    car.position=Vector3(0,.045,-28)
+    car.rotation.y=0.
+    other.position=Vector3(0,.045,-36)
+    other.rotation.y=PI*.5
+    var npc=game.crowd[0]
+    npc.position=Vector3(0,.045,-31.)
+    car.drive(1)
+    car.input_state(Vector2.UP,false)
+    car.speed=21.
+    car.velocity=Vector3.FORWARD*21.
+    await physics(48)
+    print("QA car impact ",other.position," hp ",npc.hp)
+    check(not npc.hp and npc.rig.flail,"lethal car contact")
+    check(other.position.z< -37.5 and other.moved,"parked car pushed sideways")
+    car.reset()
+    car.position=Vector3(0,.045,-28)
+    car.rotation.y=0.
+    place(Vector3(0,.06,-24.3))
+    net.distribute("hand",[1,game.city.props.size()])
+    await physics(6)
+    look_at_point(car.trunk())
+    game.context()
+    check(game.trunk_id==0,"rear prompt")
+    game.interact(false)
+    await physics(4)
+    check(car.cargo==0 and not npc.visible and not npc.rig.flail and game.held_id<0,"body stored")
+    game.context()
+    game.interact(false)
+    await physics(4)
+    check(npc.visible and npc.rig.flail and npc.carrier==1 and car.cargo<0,"retrieve")
+    game.context()
+    game.interact(false)
+    game.player.fists(true)
+    patrol.next_at=game.game_clock
+    await physics(4)
+    check(patrol.visible and patrol.crew.size()==2 and patrol.next_at-game.game_clock>179.,"dispatch")
+    var start=patrol.position
+    place(start-patrol.basis.z*18.+patrol.basis.x*2.)
+    await physics(30)
+    look_at_point(patrol.position+Vector3.UP)
+    await snap("patrol")
+    check(patrol.position.distance_to(start)>2. and patrol.restart_at<0.,"safe with fists")
+    var officer=game.crowd[patrol.crew[0]]
+    game.bonk(officer.idx,Vector3.RIGHT,1,"",false,false,null,100)
+    await physics(4)
+    check(not officer.hp and officer.rig.flail,"officer damage")
+    var id=net.epoch
+    game.player.fists(false)
+    await physics(12)
+    check(patrol.reason=="item","item spotted")
+    await snap("caught")
+    await physics(170)
+    check(net.epoch>id and car.cargo<0 and npc.visible and npc.hp==100 and not patrol.visible,"restart")
+    game.player.fists(true)
+    patrol.next_at=game.game_clock
+    await physics(3)
+    place(patrol.position-patrol.basis.z*15.)
+    npc.position=game.player.position+Vector3.RIGHT
+    game.bonk(0,Vector3.RIGHT,1,"",false,false,null,100)
+    await physics(12)
+    check(patrol.reason=="body","body spotted")
 
 func pad_press(button):
     for down in [true,false]:
@@ -1134,7 +1241,7 @@ func inputs():
         check(int(net.room_hour)==19,"hour slider")
     else:check(false,"hour not rendered")
     await hit("kind+")
-    await hit("day_cycle")
+    if not net.room_cycle:await hit("day_cycle")
     check(net.room_mode==1 and net.room_cycle,"mode and day cycle")
     await hit("general")
     await hit("quality+")

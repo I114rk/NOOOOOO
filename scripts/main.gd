@@ -1,6 +1,5 @@
 extends "res://scripts/rules.gd"
 const City=preload("res://scenes/City.tscn")
-const NPC=preload("res://scenes/NPC.tscn")
 const Player=preload("res://scenes/Player.tscn")
 const Weather=preload("res://scripts/daylight.gd")
 const Effects=preload("res://scripts/fx.gd")
@@ -50,11 +49,10 @@ func _ready():
     player=Player.instantiate()
     player.game=self
     stage.add_child(player)
-    for i in city.locals.size():
-        var a=NPC.instantiate()
-        stage.add_child(a)
-        a.create(self,i,city.locals[i])
-        crowd.append(a)
+    patrol=preload("res://scripts/patrol.gd").new()
+    stage.add_child(patrol)
+    patrol.setup(self)
+    ensure_crowd(city.locals.size()+4)
     for j in range(60):
         await get_tree().physics_frame
         if city.can_route():break
@@ -73,6 +71,8 @@ func play():
     if ready_world and link.authority():link.start_round()
 
 func new_round(h,day,rules,remaining):
+    patrol.reset(h)
+    trunk_id=-1
     Prefs.reset_perks()
     duck_returns.clear()
     barrel_returns.clear()
@@ -150,6 +150,7 @@ func back():
         to_title(false)
 
 func to_title(lobby=false):
+    patrol.reset(14.)
     Prefs.reset_perks()
     get_tree().paused=false
     fx.reset_round()
@@ -205,6 +206,7 @@ func _physics_process(dt):
     if not ready_world or quitting or menu_mode or finished:return
     if paused and not link.connected_room():return
     record_local()
+    patrol.step(dt)
     if link.authority():tick_round()
     if units[link.me].hp<=0:
         player.disabled=true
@@ -249,6 +251,8 @@ func _process(dt):
     if drive_id>=0:ride_camera(dt)
     if finished:return
     game_clock+=dt
+    # Locking the lighting in the lobby doesn't stop the patrol clock.
+    env.hour=fposmod(env.hour+dt/patrol.HOUR,24.)
     advice-=dt
     note_left-=dt
     cap_left-=dt
@@ -258,7 +262,7 @@ func _process(dt):
     if music_time>0.:
         music_time-=dt
         if music_time<=0.:Sound.mix()
-    if round_mode==1:
+    if round_mode==1 and patrol.restart_at<0.:
         time_left=maxf(0.,time_left-dt)
         if time_left<=0. and link.authority():
             link.distribute("finish",[])
