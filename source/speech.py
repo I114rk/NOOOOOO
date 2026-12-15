@@ -1,60 +1,51 @@
-"""Bake Russian performances with Piper, then stylise pitch and duration.
-Usage: python speech.py DIRECTORY_WITH_denис.onnx_AND_dmitri.onnx RAW_WAV_DIRECTORY
-Both models use their matching .onnx.json in the same folder.
+"""Bake bilingual NPC dialogue: python speech.py MODEL_DIR [ru|en].
+
+Use piper_tts, numpy, scipy and soundfile. Each voice needs NAME.onnx and
+NAME.onnx.json. Only the resulting Vorbis clips are used in game.
 """
+import sys
 from pathlib import Path
-import wave,sys
+
 import numpy as np
-from scipy import signal
 import soundfile as sf
-from piper_tts import PiperVoice,SynthesisConfig
-here=Path(__file__).parent
-raw=Path(sys.argv[2])
-raw.mkdir(exist_ok=True,parents=True)
-dest=here.parent/'audio/voices'
-strings=(here/'lines.txt').read_text('utf8').strip().splitlines()
-def hold_voice(x,rate,secs):
-    # Repeat waveform periods in the steady vowel, crossing at zero.
-    env=signal.fftconvolve(abs(x),np.ones(rate//12),mode='same')
-    mid=np.argmax(env)
-    mid=min(len(x)-rate//14,max(mid,rate//14))
-    test=x[mid-rate//22:mid+rate//22]
-    a=signal.correlate(test,test,mode='full')[len(test)-1:]
-    period=int(np.argmax(a[rate//260:rate//90])+rate//260)
-    n=int(.048*rate/period)*period
-    sl=x[mid-n:mid+n]
-    if len(sl)<2*n: return x
-    # Match the two adjacent chunks with cosine fades.
-    m=np.linspace(0,np.pi,n)
-    block=sl[n:]*(.5+.5*np.cos(m))+sl[:n]*(.5-.5*np.cos(m))
-    return np.concatenate([x[:mid],np.tile(block,round(secs*rate/n)),x[mid:]])
-for k,voice in enumerate(['denis','dmitri']):
-    v=PiperVoice.load(str(Path(sys.argv[1])/(voice+'.onnx')))
-    for i,line in enumerate(strings):
-        fname=raw/f'voice{k}_{i}.wav'
-        if i in (0,1):line=['Нет!', 'Ааа!'][i]
-        panic=i<12 or i>=19
-        syn=SynthesisConfig(length_scale=(.98 if k else 1.04) if panic else 1.06,noise_scale=.68,noise_w_scale=.78)
-        if not fname.exists():
-            with wave.open(str(fname),'wb') as f:v.synthesize_wav(line,f,syn_config=syn)
-        x,sr=sf.read(fname)
-        idx=np.where(abs(x)>.012*np.max(abs(x)))[0]
-        x=x[max(0,idx[0]-400):idx[-1]+1000]
-        if i<2:x=hold_voice(x,sr,.63+i*.18)
-        t=np.arange(len(x))/len(x)
-        if i<2:
-            pitch=(1.34+.3*np.sin(np.pi*t)-.24*t+.031*np.sin(t*46)+.026*np.cos(81*t))*(.96 if k else 1.11)
-        elif panic:
-            pitch=(1.06 if k else 1.23)+.09*np.cos(2*np.pi*t+1.4*i)+.12*np.sin(np.pi*t)+.07*np.sin(17*t)
-        else:
-            pitch=(.97 if k else 1.09)+.035*np.cos(t*10+i)
-        # Interpolate time for a comic, continually changing inflection.
-        timeline=np.cumsum(1/pitch)
-        x=np.interp(np.arange(timeline[-1]),timeline,x)
-        x-=x.mean()
-        x=signal.sosfilt(signal.butter(2,95,fs=sr,btype='highpass',output='sos'),x)
-        x=np.tanh(x*min(16,.255/(np.mean(x*x)**.5+.0001)))*.86
-        x[:100]*=np.linspace(0,1,100)
-        x[-360:]*=np.linspace(1,0,360)
-        sf.write(dest/f'{k}_{i:02}.ogg',x,sr,format="OGG",subtype="VORBIS")
-        print(voice,i,round(len(x)/sr,2),flush=True)
+from scipy import signal
+from piper_tts import PiperVoice, SynthesisConfig
+
+here = Path(__file__).parent
+dest = here.parent / "audio" / "voices"
+voices = {"ru": ("denis", "dmitri"), "en": ("lessac", "ryan")}
+
+
+def master(audio, rate):
+    x = signal.sosfilt(signal.butter(2, 75, fs=rate, btype="highpass", output="sos"), audio)
+    active = np.flatnonzero(np.abs(x) > .006 * np.max(np.abs(x)))
+    x = x[max(0, active[0] - rate // 18):active[-1] + rate // 8]
+    rms = np.sqrt(np.mean(x ** 2))
+    x = .94 * np.tanh(.18 * x / max(rms, .001))
+    fade = np.linspace(0, 1, rate // 125)
+    x[:len(fade)] *= fade
+    x[-len(fade):] *= fade[::-1]
+    return x
+
+
+def bake(lang):
+    lines = (dest / f"{lang}.txt").read_text("utf8").splitlines()
+    assert len(lines) == 32
+    for k, name in enumerate(voices[lang]):
+        voice = PiperVoice.load(str(Path(sys.argv[1]) / (name + ".onnx")))
+        for i, text in enumerate(lines):
+            calm = 12 <= i <= 18 or i in (26, 27, 28)
+            length = 1.6 if i in (0, 1, 20, 21) else 1.02 if calm else .94
+            config = SynthesisConfig(length_scale=length, noise_scale=.54, noise_w_scale=.34)
+            chunks = list(voice.synthesize(text, config))
+            rate = chunks[0].sample_rate
+            x = master(np.concatenate([c.audio_float_array for c in chunks]), rate)
+            if len(x) < rate * .25:
+                x = np.pad(x, (0, rate // 10))
+            assert .18 < len(x) / rate < 6, (lang, name, i, len(x) / rate)
+            sf.write(dest / f"{lang}_{k}_{i:02}.ogg", x, rate, format="OGG", subtype="VORBIS")
+            print(name, i, round(len(x) / rate, 2), flush=True)
+
+
+for language in sys.argv[2:] or voices:
+    bake(language)

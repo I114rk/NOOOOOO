@@ -143,4 +143,13 @@ func store_page():
             rect(a+22,top+128,238,60,MID)
             center(tr2("В раунде","In game") if game.menu_mode else tr2("МАКСИМУМ","MAXED"),a+22,top+166,238,21,MINT,HEAD)
     btn("back",tr2("Назад","Back"),x+44,y+588,200,67)
-    right(tr2("Улучшения действуют до конца раунда. Опыт сохраняется.","Upgrades last one round. You keep your XP."),x+280,y+630,934,23,SKY)
+    if game.menu_mode:
+        right(tr2("В раунде можно купить еду за XP и восстановить HP.","In a round, spend XP on food to restore HP."),x+280,y+630,934,23,SKY)
+    else:
+        var me=game.units[net.me]
+        center(tr2("XP раунда: ","Round XP: ")+str(me.xp),x+250,y+610,228,21,GOLD,HEAD)
+        center("%d / %d HP"%[me.hp,me.max_hp],x+250,y+645,228,22,MINT,HEAD)
+        for i in game.MEALS.size():
+            var meal=game.MEALS[i]
+            var food=tr2(["Пирожок","Обед"],["Pie","Lunch"])[i]
+            btn("meal_"+str(i),"%s  +%d HP  ·  %d XP"%[food,meal.hp,meal.price],x+488+i*375,y+588,360,67,2 if me.xp>=meal.price and me.hp<me.max_hp else 0,21)

@@ -10,7 +10,14 @@ const BINDINGS = {
     "horn":KEY_H,"camera":KEY_C,"store":KEY_B,"atlas":KEY_M,
     "scores":KEY_TAB,"ping":KEY_Q,"respawn":KEY_T
 }
-const MODES = ["Прогулка","Три минуты"]
+const MIDNIGHT=2
+const MODES = ["Прогулка","Три минуты","До полуночи"]
+const MODES_EN = ["Free roam","Three minutes","Till midnight"]
+const DIFFICULTY=[
+    {"hours":6,"drive":9.,"run":5.4,"search":3.5,"reaction":2.2,"delay":1.35,"scan":.35},
+    {"hours":4,"drive":10.4,"run":7.2,"search":6.,"reaction":1.35,"delay":.9,"scan":.12},
+    {"hours":2,"drive":13.,"run":8.6,"search":10.,"reaction":.9,"delay":.7,"scan":.08}
+]
 const PAD_BUTTONS={
     "jump":JOY_BUTTON_A,"duck":JOY_BUTTON_B,"interact":JOY_BUTTON_X,"swap":JOY_BUTTON_Y,
     "sprint":JOY_BUTTON_LEFT_STICK,"inspect":JOY_BUTTON_RIGHT_STICK,
@@ -43,7 +50,7 @@ var cfg = {
     "map":0, "mode":0, "hour":14, "day_cycle":true, "nickname":"Пельмень", "port":27842,
     "wallet":0, "total_xp":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
     "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
-    "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true
+    "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true, "difficulty":1
 }
 var is_test := false
 var display_live := false
@@ -64,7 +71,8 @@ func _ready():
     cfg.quality=clampi(cfg.quality,0,3)
     cfg.map=0
     cfg.hour=clampi(int(cfg.hour),0,23)
-    cfg.mode=clampi(cfg.mode,0,1)
+    cfg.mode=clampi(cfg.mode,0,MODES.size()-1)
+    cfg.difficulty=clampi(cfg.difficulty,0,DIFFICULTY.size()-1)
     cfg.port=clampi(cfg.port,1024,65535)
     cfg.fov=clampi(cfg.fov,58,102)
     cfg.sens=clampi(cfg.sens,3,100)

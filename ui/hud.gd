@@ -62,7 +62,7 @@ func render_game():
     if patrol.visible and not patrol.suspect and not p.bare and game.sitting<0:
         var key=Prefs.keyname("duck" if car else "swap")
         text(key+tr2("   Убрать хлопушку","   Holster"),36,308,21,GOLD,HEAD,310,HORIZONTAL_ALIGNMENT_LEFT,4)
-    if (net.pvp or net.police) and game.units.has(net.me):
+    if game.units.has(net.me):
         var me=game.units[net.me]
         rect(35,169,221,53,BACK,14)
         text(("PvP   " if net.pvp else "")+"%d / %d HP"%[me.hp,me.max_hp],49,203,21,MINT if me.hp>30 else SALMON,HEAD)
@@ -84,9 +84,18 @@ func render_game():
     duck(w-289,69,20)
     text("%d / %d"%[game.ducks,game.city.treasures.size()],w-256,77,24,GOLD,HEAD,85)
     line(Vector2(w-156,50),Vector2(w-156,84),MID,3)
-    right(clock_text(),w-151,77,95,24,SALMON if game.round_mode and game.time_left<20. else PAPER,HEAD)
+    right(clock_text(),w-151,77,95,24,SALMON if game.round_mode==1 and game.time_left<20. else PAPER,HEAD)
+    if game.round_mode==Prefs.MIDNIGHT:
+        rect(w-327,108,292,110,BACK,15)
+        text(tr2("ДЕНЬ %d","DAY %d")%game.day_number,w-309,136,18,GOLD,HEAD)
+        for i in 2:
+            var n=game.popped if i==0 else game.stored
+            var goal=game.GOAL if i==0 else game.STOWED
+            var y=166+32*i
+            text(tr2(["Горожане","В багажниках"],["Townsfolk","In trunks"])[i],w-309,y,19,SKY)
+            right("%d / %d"%[n,goal],w-155,y,102,19,MINT if n>=goal else PAPER,HEAD)
     if net.connected_room():
-        var pos=129
+        var pos=247 if game.round_mode==Prefs.MIDNIGHT else 129
         var online=tr2("В сети","Online")+"   "+str(net.members.size())
         if Prefs.cfg.voice_chat:online+="    /    "+Prefs.keyname("voice")+"  "+tr2("голос","talk")
         right(online,w-365,pos,315,20,ICE,Art.font_bold,4)
@@ -202,7 +211,12 @@ func team_min_height(team):
 func scores(done):
     var x=size.x*.5-485
     var y=size.y*.5-355
-    cover(x,y,970,710,tr2("Время вышло","Time is up") if done else tr2("Результаты","Scores"),tr2("Переполох","Turmoil"))
+    var title=tr2("Время вышло","Time is up") if done else tr2("Результаты","Scores")
+    var aside=tr2("Переполох","Turmoil")
+    if game.round_mode==Prefs.MIDNIGHT:
+        if done:title=tr2("Город пройден!","Town complete!")
+        aside=tr2("День %d · %d / %d · Спрятано: %d","Day %d · %d / %d · Stowed: %d")%[game.day_number,game.popped,game.GOAL,game.stored]
+    cover(x,y,970,710,title,aside)
     text(tr2("ИГРОК","PLAYER"),x+80,y+155,19,SKY,HEAD)
     right(tr2("ОЧКИ","POINTS"),x+458,y+155,211,19,SKY,HEAD)
     right("XP",x+750,y+155,125,19,SKY,HEAD)
@@ -266,7 +280,7 @@ func map_page():
         draw_circle(q,6.,col,true,-1,true)
         center(name_str,q.x-65,q.y+(-11 if a[2]==0 else 24),130,17,col,Art.font_bold,4)
     for ride in game.city.cars:
-        if ride.driver!=0:continue
+        if ride.driver!=0 or (game.round_mode==Prefs.MIDNIGHT and ride.cargo>=0):continue
         var q=map_coord(mid,ride.position)
         rect(q.x-5,q.y-4,10,8,SKY,2)
     if game.patrol.visible:
@@ -302,6 +316,7 @@ func map_page():
     duck(a+21,y+252,21)
     text("%d / %d"%[game.ducks,game.city.treasures.size()],a+65,y+264,29,GOLD,HEAD)
     var labels=tr2(["Вы","Друзья","Свободные машины","Лестницы"],["You","Friends","Free cars","Stairs"])
+    if game.round_mode==Prefs.MIDNIGHT:labels[2]=tr2("Пустые багажники","Empty trunks")
     for i in 4:
         if i==3:
             for j in 3:rect(a+7+j*6,y+330+i*44-j*6,6,6*(j+1),GOLD,0)

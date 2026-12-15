@@ -18,7 +18,23 @@ func add_points(n,message,id=1,air=false):
     u.xp+=gain
     link.distribute("award",[id,u.score,u.xp,u.chain,n*u.chain,gain,air,message])
 
+func midnight_tick():
+    if popped>=GOAL and stored>=STOWED:
+        link.distribute("finish",[])
+        return
+    # Add a new citizen away from players, leaving existing bodies intact.
+    if game_clock<next_arrival or arrivals.size()>=mini(popped,GOAL-city.locals.size()):return
+    next_arrival=game_clock+.65
+    for j in city.locals.size():
+        var index=(arrivals.size()*13+j)%city.locals.size()
+        var point=city.locals[index]
+        if units.values().any(func(u):return u.pos.distance_squared_to(point)<225.):continue
+        if crowd.any(func(a):return a.visible and a.hp and a.position.distance_squared_to(point)<4.):continue
+        link.distribute("arrival",[crowd.size(),index])
+        break
+
 func tick_round():
+    if round_mode==Prefs.MIDNIGHT and patrol.restart_at<0.:midnight_tick()
     for i in barrel_returns.keys():
         if game_clock>=barrel_returns[i] and pane_clear(city.props[i].initial.origin):
             barrel_returns.erase(i)
@@ -29,6 +45,13 @@ func tick_round():
             link.distribute("duck_return",[i])
     for id in units:
         var u=units[id]
+        if not u.hp:u.healing=0
+        if u.healing and game_clock>=u.heal_at:
+            var gain=mini(5,mini(u.healing,u.max_hp-u.hp))
+            u.heal_at=game_clock+.5
+            u.healing-=gain
+            if gain:link.distribute("health",[id,u.hp+gain,u.max_hp])
+            if u.hp>=u.max_hp:u.healing=0
         if u.hp==0 and game_clock>=u.respawn:
             relocate(id,city.spawns[u.uid],0.)
             u.safe_until=game_clock+2.
@@ -235,6 +258,15 @@ func authorize(id,op,a,b,p,dir):
         return
     if not u.ready or not u.hp:return
     match op:
+        FOOD:
+            if a<0 or a>=MEALS.size():return
+            var meal=MEALS[a]
+            var gain=mini(meal.hp,u.max_hp-u.hp-u.healing)
+            if gain<=0 or u.xp<meal.price:
+                link.direct(id,"meal",[id,u.xp,0 if gain<=0 else -1])
+                return
+            u.healing+=gain
+            link.distribute("meal",[id,u.xp-meal.price,gain])
         TRUNK:
             if a<0 or a>=city.cars.size() or u.car>=0 or u.bench>=0:return
             var car=city.cars[a]
@@ -297,6 +329,11 @@ func authorize(id,op,a,b,p,dir):
                     for peer in units.values():
                         if peer.bench==ref:return
                     link.distribute("sit",[id,ref])
+                "soda":
+                    if game_clock<u.soda:return
+                    u.soda=game_clock+10.
+                    u.healing=mini(u.healing+25,u.max_hp-u.hp)
+                    link.distribute("activate",[id,a])
                 _:
                     if link.throttle(id,"activate"+str(a),520):link.distribute("activate",[id,a])
         EXIT_CAR:server_exit(id)
@@ -328,7 +365,7 @@ func activate(id,i):
             if mine:
                 player.boost=15.
                 player.stamina=100.
-                announce(Prefs.loc("Газ в пол! Ускорение на 15 с","Sugar rush! Faster for 15 s"))
+                announce(Prefs.loc("Газировка · восстановление HP и ускорение на 15 с","Soda · healing and 15 s speed boost"))
         "radio":
             music_time=20.
             Sound.music.volume_db=-1.
@@ -365,7 +402,27 @@ func take_photo():
 func receive_event(type,data):
     if menu_mode:return
     match type:
-        "roster_size":ensure_crowd(data[0])
+        "meal":
+            if not units.has(data[0]):return
+            units[data[0]].xp=data[1]
+            if data[0]==link.me:
+                xp=data[1]
+                if data[2]>0:
+                    Sound.ui("collect")
+                    ui.note(Prefs.loc("Восстановление: +%d HP","Healing: +%d HP")%data[2])
+                else:ui.note(Prefs.loc("Лечение не требуется","No healing needed") if not data[2] else Prefs.loc("Не хватает XP раунда","Not enough round XP"))
+        "backup":announce(Prefs.loc("Едет подкрепление!","Backup is coming!"))
+        "roster_size":
+            if data.size()>1:arrivals=data[1].duplicate()
+            ensure_crowd(data[0])
+        "arrival":
+            arrivals[data[0]]=data[1]
+            ensure_crowd(data[0]+1)
+        "progress":
+            if data[0]>day_number:announce(Prefs.loc("День %d · Продолжаем!","Day %d · Keep going!")%data[0])
+            day_number=data[0]
+            popped=data[1]
+            stored=data[2]
         "patrol_state":patrol.sync(data)
         "chase":patrol.begin_chase(data)
         "patrol_pop":
@@ -385,6 +442,7 @@ func receive_event(type,data):
             var car=city.cars[data[0]]
             var storing=data[1]>=0
             var body=crowd[data[1] if storing else car.cargo]
+            if round_mode==Prefs.MIDNIGHT and not body.officer:stored+=1 if storing else -1
             car.cargo=data[1]
             body.carrier=0
             body.hp=0
@@ -465,6 +523,7 @@ func receive_event(type,data):
         "rag":
             var a=crowd[data[0]]
             if a.rig.flail and data[6]!=0:return
+            if round_mode==Prefs.MIDNIGHT and not a.officer and not data[6]:popped+=1
             a.hp=data[6]
             if not a.rig.flail:a.position=data[1]
             a.throw_body(data[2])
@@ -581,7 +640,8 @@ func receive_event(type,data):
                 u.max_hp=row[10]
             ducks=data[4]
             for index in data[7]:found[index]=true
-            env.set_time(data[5] if link.room_cycle else link.room_hour,link.room_cycle)
+            var fixed_hour=0. if round_mode==Prefs.MIDNIGHT else link.room_hour
+            env.set_time(data[5] if link.room_cycle else fixed_hour,link.room_cycle)
             env.hour=data[5]
             time_left=data[6]
         "initial_cars":apply_cars(data[0])

@@ -43,6 +43,8 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--midnight" in args:
+        await midnight()
     elif "--routes" in args:
         await routes()
     elif "--patrol" in args:
@@ -431,6 +433,7 @@ func pair():
     check(game.menu_mode and not net.live and net.members.size()==2,"back in lobby")
     if local_host:
         net.apply_time(21.,true,1)
+        await hit("difficulty+")
         await hit("police")
         await hit("pvp")
         await delay(.58)
@@ -450,6 +453,7 @@ func pair():
         check(absf(game.env.hour-21.)<.47,"night selected")
         check(net.pvp,"guest received PvP")
         check(not net.police,"host disabled police")
+        check(net.difficulty==2,"host difficulty")
         check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
         check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
@@ -497,7 +501,8 @@ func rejoin():
         if not net.hosting():return
         code=net.local_code()
         await hit("back")
-        net.apply_time(19.,true,0)
+        net.apply_time(19.,true,Prefs.MIDNIGHT)
+        await hit("difficulty-")
         await hit("start")
         p.position=row[1]-Vector3.UP*.43
         net.request(game.USE,marker_id)
@@ -505,6 +510,7 @@ func rejoin():
         launch_car(closest_fixture("lamp",Vector3(21.9,0,-44)),Vector3.FORWARD,18.)
         game.burst(barrel.idx,barrel.position,1,net.epoch)
         game.bonk(0,Vector3.BACK)
+        game.bonk(6,Vector3.UP,1,"",false,false,null,100)
         net.distribute("cargo",[1,6])
         game.patrol.next_at=game.game_clock
         p.position=ride.exit_pos()
@@ -569,6 +575,9 @@ func rejoin():
         check(await wait_for(func():return not game.city.fallen.is_empty(),1500),"fallen fixture baseline")
         check(not barrel.active and not barrel.visible,"spent barrel baseline")
         check(game.city.cars[1].cargo==6 and not game.crowd[6].visible,"trunk baseline")
+        check(game.round_mode==Prefs.MIDNIGHT and net.difficulty==0,"live mode and difficulty")
+        check(game.popped>=1 and game.stored==1 and not game.arrivals.is_empty(),"late objective")
+        for idx in game.arrivals:check(not game.crowd[idx].officer,"late civilian")
         check(game.patrol.visible and game.patrol.crew.size()==2,"patrol baseline")
         check(game.units[1].score>0 and game.units[1].xp>0,"score baseline")
         check(Prefs.cfg.wallet==0,"no payout for prior duck")
@@ -851,6 +860,74 @@ func effects():
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
 
+func midnight():
+    await hit("play")
+    await hit("kind-")
+    await hit("difficulty+")
+    await snap("midnight_lobby")
+    await hit("start")
+    await physics(8)
+    check(game.round_mode==Prefs.MIDNIGHT and game.env.hour<1.,"midnight start")
+    var patrol=game.patrol
+    check(patrol.next_at==90.,"two-hour interval")
+    patrol.next_at=game.game_clock
+    await physics(3)
+    var old=patrol.crew.duplicate()
+    for id in old:game.bonk(id,Vector3.RIGHT,1,"",false,false,null,100)
+    await physics(4)
+    check(patrol.visible and patrol.shift==2 and patrol.crew[0] not in old and game.popped==0,"backup, officers excluded")
+    check(patrol.next_at-game.game_clock>89.,"regular schedule preserved")
+    var u=game.units[1]
+    net.distribute("health",[1,35,100])
+    var soda=game.city.interactions.filter(func(row):return row[0]=="soda")[0]
+    place(soda[1]+Vector3(0,-1.,1.))
+    net.request(game.USE,game.city.interactions.find(soda))
+    await physics(4)
+    check(u.hp==40 and u.healing==20,"soda starts healing")
+    game.add_points(500,"QA",1)
+    var balance=u.xp
+    game.shop_toggle()
+    await steps(4)
+    await snap("meals")
+    await hit("meal_1")
+    game.shop_toggle()
+    check(u.xp==balance-20 and u.healing==60,"food cost and cap")
+    net.request(game.FOOD,0)
+    check(u.xp==balance-20,"no double charge")
+    for i in 12:
+        u.heal_at=0.
+        game.tick_round()
+    check(u.hp==100 and not u.healing,"full healing")
+    game.player.fists(true)
+    var civilians=[]
+    var index=0
+    while civilians.size()<120 and index<game.crowd.size():
+        var a=game.crowd[index]
+        index+=1
+        if a.officer:continue
+        game.bonk(a.idx,Vector3.UP,1,"",false,false,null,100)
+        civilians.append(a.idx)
+        if civilians.size()<=39:net.distribute("cargo",[civilians.size()-1,a.idx])
+        game.next_arrival=0.
+        game.tick_round()
+        if index%6==0:await physics(1)
+    check(game.popped==120 and game.stored==39 and not game.finished,"120 alone is insufficient")
+    game.env.hour=23.99999
+    await steps(5)
+    check(game.day_number==2 and game.popped==120 and game.stored==39,"rollover")
+    await snap("second_day")
+    net.distribute("cargo",[39,civilians[39]])
+    net.distribute("cargo",[39,-1])
+    game.tick_round()
+    check(game.stored==39 and not game.finished,"unloading removes credit")
+    net.distribute("cargo",[39,civilians[39]])
+    await physics(3)
+    check(game.finished and ui.page=="result","win after 40 stored")
+    await snap("midnight_win")
+    net.start_round()
+    await physics(4)
+    check(game.crowd.size()==38 and game.stored==0 and game.popped==0 and game.day_number==1,"clean replay")
+
 func routes():
     await hit("play")
     await hit("start")
@@ -880,9 +957,11 @@ func patrol_test():
     await hit("police")
     await hit("start")
     await physics(8)
-    for i in 32:
-        var clip=Sound.clip("voices/2_%02d"%i)
-        check(clip and clip.get_length()>.24,"recorded voice "+str(i))
+    for lang in ["ru","en"]:
+        check(Sound.phrases[lang].size()==32,"subtitles "+lang)
+        for i in 64:
+            var clip=Sound.clip("voices/%s_%d_%02d"%[lang,i/32,i%32])
+            check(clip and clip.get_length()>.19,"voice "+lang+str(i))
     var patrol=game.patrol
     check(patrol.next_at==90. and game.env.hour>14.,"clock runs with locked light")
     var cars=game.city.cars

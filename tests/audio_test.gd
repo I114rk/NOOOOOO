@@ -75,9 +75,10 @@ func _ready():
     test(voice.incoming==processed,"reject short frame")
     await get_tree().create_timer(.69).timeout
     test(voice.speakers.is_empty() and voice.in_chat.is_empty(),"idle clear")
-    for n in 64:
-        var clip=Sound.clip("voices/%d_%02d"%[n/32,n%32])
-        test(clip!=null and clip.get_length()>.19,"voice clip "+str(n))
+    for lang in ["ru","en"]:
+        for n in 64:
+            var clip=Sound.clip("voices/%s_%d_%02d"%[lang,n/32,n%32])
+            test(clip!=null and clip.get_length()>.19,"voice clip "+lang+str(n))
     voice.clear()
     source.stop()
     Sound.finish()

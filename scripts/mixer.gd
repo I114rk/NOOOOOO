@@ -1,16 +1,6 @@
 extends Node
 
-const PHRASES=[
-    "НЕЕЕЕЕТ!", "ААААААА!", "ДА НУ НАФИГ!", "Я ПРОСТО МИМО ПРОХОДИЛ!",
-    "МУЖИК, ТЫ ЧЕГО?!", "СПАСИТЕ!", "Я ДОМОЙ!", "НУ ВСЁ, ПРИЕХАЛИ!",
-    "Передайте маме, я в порядке!", "Я только за хлебом!", "Ой, держите меня!",
-    "Кто это всё убирать будет?", "Там скидки на укроп.", "А мне вот нравится.",
-    "Всё, с понедельника бегаю.", "Опять голуби.", "Доброго денёчка!",
-    "Минуточку внимания!", "Объявляется тихий час.", "Ну, началось!", "Нет!", "А!",
-    "Я же в тапочках!", "Моя остановка!", "Давайте по одному!",
-    "Вот это я понимаю, праздник!", "Квас сегодня свежий.", "Слышали, что на площади было?",
-    "А можно чуть потише?", "Я полетел!", "Ни фига себе!", "Уберите от меня эту штуку!"
-]
+var phrases={}
 const PANIC=[0,0,0,1,1,2,2,3,4,5,6,7,8,9,10,11,19,22,23,24,28,30,31]
 const TALK=[12,13,14,15,16,17,18,26,27]
 var cache={}
@@ -30,6 +20,9 @@ func clip(id:String) -> AudioStream:
     return cache[id]
 
 func _ready():
+    for locale in ["ru","en"]:
+        var path="res://audio/voices/%s.txt"%locale
+        phrases[locale]=FileAccess.get_file_as_string(path).replace("\r","").strip_edges().split("\n")
     process_mode=Node.PROCESS_MODE_ALWAYS
     silent=DisplayServer.get_name()=="headless"
     for b in ["Music","Voices","Town","UI"]:
@@ -115,7 +108,8 @@ func at(id:String,pos:Vector3,db=-4.,pitch=1.) -> void:
 func say(who:int,pos:Vector3,line:int,urgent=false) -> bool:
     var now=Time.get_ticks_msec()
     var ears=get_viewport().get_camera_3d()
-    if not ears or now<next_voice or line<0 or line>=PHRASES.size():return false
+    var locale=Prefs.cfg.locale
+    if not ears or now<next_voice or line<0 or line>=phrases[locale].size():return false
     var d=ears.global_position.distance_to(pos)
     if d>34 or (d>16 and line in TALK) or (menu and d>10):return false
     var playing=0
@@ -125,12 +119,10 @@ func say(who:int,pos:Vector3,line:int,urgent=false) -> bool:
         else:free=a
     if not free or playing>= (3 if urgent else 2):return false
     next_voice=now+(380 if urgent else (2400 if menu else 760))
-    var recorded=who%3!=1
-    free.stream=clip("voices/%d_%02d"%[2 if recorded else (who/3)%2,line])
+    free.stream=clip("voices/%s_%d_%02d"%[locale,who%2,line])
     free.global_position=pos
     free.volume_db=(-11. if menu else (0. if urgent else -3.2))
-    free.pitch_scale=([.88,1.05,1.19,.96,1.11,.83,1.24][who%7])*randf_range(.96,1.05)
-    if recorded:free.pitch_scale=[1.,.96,1.045,1.025,.98][who%5]
-    if not menu and d<23: spoken.emit(PHRASES[line],pos,who)
+    free.pitch_scale=[1.,.98,1.025,1.01,.975][who%5]
+    if not menu and d<23:spoken.emit(phrases[locale][line],pos,who)
     if not silent:free.play()
     return true

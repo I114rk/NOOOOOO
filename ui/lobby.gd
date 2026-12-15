@@ -28,19 +28,33 @@ func lobby_page():
     var b=x+664
     text(tr2("Ваш ник","Nickname"),a,y+165,24,SKY)
     field("nick",a+142,y+126,397)
-    skyline(a,y+207,539.,143.,net.room_hour)
-    rect(a+14,y+220,293,59,Color("102339ec"),12)
-    text(tr2("Переполох","Turmoil"),a+31,y+260,31,PAPER,HEAD,258)
-    right("%02d:00"%int(net.room_hour),a+383,y+328,134,31,PAPER,HEAD,6)
-    if host:choice("kind",tr2("Режим","Game mode"),a,y+372,539.,tr2(Prefs.MODES[net.room_mode],["Free roam","Three minutes"][net.room_mode]))
+    var midnight=net.room_mode==Prefs.MIDNIGHT
+    var start_hour=0 if midnight else int(net.room_hour)
+    skyline(a,y+196,539.,106.,start_hour)
+    rect(a+14,y+211,293,59,Color("102339ec"),12)
+    text(tr2("Переполох","Turmoil"),a+31,y+251,31,PAPER,HEAD,258)
+    right("%02d:00"%start_hour,a+383,y+277,134,31,PAPER,HEAD,6)
+    var mode_label=tr2(Prefs.MODES,Prefs.MODES_EN)[net.room_mode]
+    if host:choice("kind",tr2("Режим","Game mode"),a,y+315,539.,mode_label)
     else:
-        text(tr2("Режим","Game mode"),a,y+403,24,PAPER)
-        right(tr2(Prefs.MODES[net.room_mode],["Free roam","Three minutes"][net.room_mode]),a+239,y+403,300,23,GOLD,HEAD)
+        text(tr2("Режим","Game mode"),a,y+346,24,PAPER)
+        right(mode_label,a+239,y+346,300,23,GOLD,HEAD)
+    var title=tr2("Сложность","Difficulty")
+    var level=tr2(["Лёгкая","Обычная","Сложная"],["Easy","Normal","Hard"])[net.difficulty]
+    if host and net.police:choice("difficulty",title,a,y+370,539.,level)
+    else:
+        text(title,a,y+401,22,SKY)
+        right(level if net.police else tr2("Без полиции","Police off"),a+239,y+401,300,22,GOLD if net.police else SKY,HEAD)
     toggle("pvp","PvP",a,y+425,207,net.pvp,host)
     toggle("police",tr2("Полиция","Police"),a+264,y+425,275,net.police,host)
-    slider("hour",tr2("Время начала","Start time"),a,y+479,539.,net.room_hour,0,23,":00",1,host)
+    if midnight:
+        text(tr2("Хлопнуть 120 горожан · 40 в багажниках","Pop 120 townsfolk · 40 in trunks"),a,y+501,22,GOLD,HEAD,539)
+        text(tr2("Старт в 00:00. В полночь прогресс сохраняется.","Start at 00:00. Progress carries over at midnight."),a,y+532,19,SKY)
+    else:slider("hour",tr2("Время начала","Start time"),a,y+479,539.,net.room_hour,0,23,":00",1,host)
     toggle("day_cycle",tr2("Смена освещения","Day and night lighting"),a,y+551,539,net.room_cycle,host)
-    text(tr2("Патруль каждые 4 часа. Возможна погоня.","Patrol every 4 hours. Pursuits enabled.") if net.police else tr2("Без патрулей и погонь","No patrols or pursuits"),a,y+622,19,SKY)
+    var profile=Prefs.DIFFICULTY[net.difficulty]
+    var tip=tr2("Объезд раз в %d ч  ·  Поиск %s с","Patrol every %d h  ·  Search %s s")%[profile.hours,str(profile.search).trim_suffix(".0")]
+    text(tip if net.police else tr2("Без патрулей и погонь","No patrols or pursuits"),a,y+622,19,SKY)
     line(Vector2(x+625,y+137),Vector2(x+625,y+615),MID)
     text(tr2("В лобби","In the lobby"),b,y+165,30,PAPER,HEAD)
     right("%d  /  %d"%[net.members.size(),net.MAX_PLAYERS],b+355,y+165,173,23,MINT,HEAD)

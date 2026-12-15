@@ -11,6 +11,8 @@ const RESCUE=7
 const PING=8
 const PERK=11
 const TRUNK=12
+const FOOD=13
+const MEALS=[{"price":10,"hp":25},{"price":20,"hp":60}]
 var trunk_id=-1
 var patrol
 var duck_returns={}
@@ -72,6 +74,13 @@ var team_label=""
 var team_last=-5000
 var stolen={}
 var round_mode=0
+const GOAL=120
+const STOWED=GOAL/3
+var day_number=1
+var popped=0
+var stored=0
+var arrivals={}
+var next_arrival=0.
 var time_left=180.
 var finished=false
 var atlas=false
@@ -95,13 +104,26 @@ var recent_hit_id=-1
 var duration=0.
 var nicknames=[]
 
+func reset_objective():
+    day_number=1
+    popped=0
+    stored=0
+    next_arrival=0.
+    arrivals.clear()
+    while crowd.size()>city.locals.size()+4:
+        var a=crowd.pop_back()
+        if a.officer:patrol.roster.erase(a)
+        a.set_physics_process(false)
+        a.queue_free()
+
 func ensure_crowd(count):
     while crowd.size()<count:
         var i=crowd.size()
         var a=NPC.instantiate()
         stage.add_child(a)
-        a.officer=i>=city.locals.size()
-        a.create(self,i,Vector3(0,-20,0) if a.officer else city.locals[i],city.is_replica)
+        a.officer=i>=city.locals.size() and not arrivals.has(i)
+        var home=Vector3(0,-20,0) if a.officer else city.locals[arrivals.get(i,i)]
+        a.create(self,i,home,city.is_replica)
         if a.officer:patrol.roster.append(a)
         crowd.append(a)
 
@@ -110,7 +132,7 @@ func create_unit(id):
     var p=city.spawns[maxi(i,0)%city.spawns.size()]
     return {"pos":p,"yaw":0.,"pitch":0.,"speed":0.,"bent":false,"air":false,"fast":false,
         "empty":false,"car":-1,"role":0,"hold":-1,"bench":-1,"score":0,"xp":0,"chain":0,"until":0.,
-        "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"id":id,"ready":id==link.me,
+        "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"healing":0,"heal_at":0.,"id":id,"ready":id==link.me,
         "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],"seat_pose":0,
         "uid":clampi(i,0,7),"pose_time":-1.,"tag":link.members[id],"revision":0}
 
@@ -281,7 +303,7 @@ func npc_packet():
 
 func send_world(id):
     if not units.has(id):return
-    link.direct(id,"roster_size",[crowd.size()])
+    link.direct(id,"roster_size",[crowd.size(),arrivals])
     var taken=[]
     var broken=[]
     var people=[]
@@ -298,6 +320,7 @@ func send_world(id):
     link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left,found.keys()])
     for car in city.cars:
         if car.cargo>=0:link.direct(id,"cargo",[car.idx,car.cargo])
+    if round_mode==Prefs.MIDNIGHT:link.direct(id,"progress",[day_number,popped,stored])
     link.direct(id,"patrol_state",patrol.snapshot())
     if patrol.restart_at>=0.:link.direct(id,"caught",[patrol.reason])
     for index in barrel_returns:link.direct(id,"spent",[index])
@@ -354,7 +377,8 @@ func send_tick(frame):
     if frame%2==0:
         var people=npc_packet()
         link.send_stream(1,people.slice(0,300))
-        if people.size()>300:link.send_stream(5,people.slice(300))
+        for offset in range(300,people.size(),300):
+            link.send_stream(4+offset/300,people.slice(offset,offset+300))
         if patrol.visible:link.send_stream(4,patrol.packet())
         if not city.fallen.is_empty():send_fixtures(frame)
     var car_buf=PackedFloat32Array()
@@ -389,8 +413,8 @@ func accept_stream(packet,buf):
             for i in range(0,buf.size(),9):
                 var id=(int(buf[i])<<16)|int(buf[i+1])
                 if id!=link.me:receive_pose(id,buf.slice(i+2,i+9),false)
-        1,5:
-            var start=0 if packet==1 else 50
+        1,5,6,7,8,9:
+            var start=0 if packet==1 else (packet-4)*50
             if buf.size()%6 or start+buf.size()/6>crowd.size():return
             for i in range(0,buf.size(),6):
                 var a=crowd[start+i/6]

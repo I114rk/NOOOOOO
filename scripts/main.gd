@@ -71,6 +71,7 @@ func play():
     if ready_world and link.authority():link.start_round()
 
 func new_round(h,day,rules,remaining):
+    reset_objective()
     patrol.reset(h)
     trunk_id=-1
     Prefs.reset_perks()
@@ -124,7 +125,9 @@ func new_round(h,day,rules,remaining):
     Sound.ui("start")
     ui.open("game")
     if not Prefs.is_test:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-    announce(Prefs.loc("Найдите все утки в городе!","Find all the ducks in town!") if rules==0 else Prefs.loc("Наберите максимум очков за 3 минуты!","Score as much as you can in 3 minutes!"))
+    if rules==Prefs.MIDNIGHT:
+        announce(Prefs.loc("До полуночи: хлопните 120 горожан, спрячьте 40","By midnight: pop 120 townsfolk, stow 40"))
+    else:announce(Prefs.loc("Найдите все утки в городе!","Find all the ducks in town!") if rules==0 else Prefs.loc("Наберите максимум очков за 3 минуты!","Score as much as you can in 3 minutes!"))
     advice=10.
     print("ROUND ",link.me," players ",units.size()," client ",city.is_replica)
 
@@ -150,6 +153,7 @@ func back():
         to_title(false)
 
 func to_title(lobby=false):
+    reset_objective()
     patrol.reset(14.)
     Prefs.reset_perks()
     get_tree().paused=false
@@ -252,7 +256,10 @@ func _process(dt):
     if finished:return
     game_clock+=dt
     # Locking the lighting in the lobby doesn't stop the patrol clock.
-    env.hour=fposmod(env.hour+dt/patrol.HOUR,24.)
+    var next_hour=env.hour+dt/patrol.HOUR
+    env.hour=fposmod(next_hour,24.)
+    if round_mode==Prefs.MIDNIGHT and next_hour>=24. and link.authority():
+        link.distribute("progress",[day_number+1,popped,stored])
     advice-=dt
     note_left-=dt
     cap_left-=dt

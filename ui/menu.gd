@@ -1,5 +1,5 @@
 extends "res://ui/painter.gd"
-const VERSION="BETA 10   /   PC"
+const VERSION="BETA 11   /   PC"
 var stick_dir=Vector2.ZERO
 var repeat_at=0.
 const KEYS_RU=["Вперёд","Назад","Влево","Вправо","Бег","Прыжок / тормоз","Присесть","Выстрел / удар","Прицел / блок","Перезарядка","Действие / выход","Осмотр","Убрать / достать","Говорить","Гудок","Камера машины","Улучшения","Карта и метки","Счёт","Найти утку","На площадь · держать"]
@@ -274,7 +274,12 @@ func rotate_option(id,d):
             net.voice.stop_mic()
             var list=net.voice.devices
             c.device=list[posmod(list.find(c.device)+d,list.size())]
-        "kind":net.apply_time(net.room_hour,net.room_cycle,1-net.room_mode)
+        "kind":net.apply_time(net.room_hour,net.room_cycle,posmod(net.room_mode+d,Prefs.MODES.size()))
+        "difficulty":
+            if not net.authority() or net.live or not net.police:return
+            net.difficulty=posmod(net.difficulty+d,Prefs.DIFFICULTY.size())
+            c.difficulty=net.difficulty
+            net.update_room()
     Prefs.save()
 
 func copy_code(code):
@@ -284,6 +289,9 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if id.begins_with("meal_") and page=="store" and not game.menu_mode:
+        net.request(game.FOOD,int(id.trim_prefix("meal_")))
+        return
     if id=="police" and net.authority() and not net.live:
         net.police=not net.police
         Prefs.cfg.police=net.police
