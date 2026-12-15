@@ -46,8 +46,9 @@ func create(g,k,p,client=false):
     speed_base=rng.randf_range(1.34,2.1)
     rig=Cast.new()
     add_child(rig)
-    rig.create(83+8*(k%4) if officer else k)
+    rig.create(83+8*(k%4) if officer else k,officer)
     if officer:
+        rig.empty_hands=true
         rig.actor.set_instance_shader_parameter("jacket",Color("153c76"))
         rig.actor.set_instance_shader_parameter("accent",Color("4886dc"))
         rig.actor.set_instance_shader_parameter("trousers",Color("142945"))
@@ -60,6 +61,9 @@ func create(g,k,p,client=false):
 
 func reset():
     visible=true
+    if officer:
+        rig.empty_hands=true
+        rig.held.visible=false
     hp=100
     carrier=0
     $Capsule.disabled=false
@@ -136,6 +140,7 @@ func panic(where,loud=false):
         if hush<=0.:say(0 if idx==0 else Sound.PANIC[rng.randi_range(0,Sound.PANIC.size()-1)],true)
 
 func throw_body(force):
+    if officer:rig.held.visible=false
     stand()
     $Capsule.disabled=true
     collision_layer=0
@@ -215,7 +220,14 @@ func plan():
 func _physics_process(dt):
     if not visible or not rig or not game:return
     if officer and not rig.flail:
-        rig.animate(dt,0.,false,true,0,false)
+        if game.patrol.suspect==0:
+            rig.animate(dt,0.,false,true,0,false)
+        else:
+            if remote:
+                position=position.lerp(net_pos,1.-exp(-dt*17.))
+                rotation.y=lerp_angle(rotation.y,net_yaw,1.-exp(-dt*20.))
+                pace=net_speed
+            rig.animate(dt,pace,false,false,0,false)
         return
     var cam=get_viewport().get_camera_3d()
     if not cam:return

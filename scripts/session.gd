@@ -3,10 +3,10 @@ extends Node
 const Invite=preload("res://scripts/invite.gd")
 const Router=preload("res://scripts/router.gd")
 const Voice=preload("res://scripts/talk.gd")
-const BUILD=10009
+const BUILD=10010
 const DISCOVERY=27843
 const MAX_PLAYERS=8
-const LABEL="NEEEET_10009"
+const LABEL="NEEEET_10010"
 enum {OFF,HOST,JOINING,CLIENT}
 var mode=OFF
 var game
@@ -33,6 +33,7 @@ var room_hour=14.
 var room_cycle=false
 var room_mode=0
 var pvp=false
+var police=true
 var own_pvp=false
 var last_message=""
 var attempt=0
@@ -80,6 +81,7 @@ func reset_solo():
     room_cycle=Prefs.cfg.day_cycle
     room_mode=Prefs.cfg.mode
     pvp=own_pvp
+    police=Prefs.cfg.police
     locked=false
     live=false
     sim=0.
@@ -359,7 +361,7 @@ func introduce(version:int,key:int,nick:String):
     handshakes.erase(id)
     members[id]=unique_nick(nick,id)
     slots[id]=free_slot()
-    accept_room.rpc_id(id,members,slots,room_hour,room_cycle,room_mode,pvp)
+    accept_room.rpc_id(id,members,slots,room_hour,room_cycle,room_mode,pvp,police)
     update_room()
     if live:
         launch.rpc_id(id,epoch,game.env.hour,room_cycle,room_mode,game.time_left)
@@ -370,9 +372,10 @@ func rejected(reason:int):
     disconnected(Prefs.loc("Нужна одинаковая версия у всех игроков.","Use the same build on all PCs.") if reason==1 else Prefs.loc("Код устарел или комната заполнена.","Code expired or lobby full."))
 
 @rpc("authority","call_remote","reliable",0)
-func accept_room(list:Dictionary,positions:Dictionary,h:float,day:bool,rules:int,duel:bool):
+func accept_room(list:Dictionary,positions:Dictionary,h:float,day:bool,rules:int,duel:bool,cops:bool):
     if mode!=JOINING or not list.has(me):return
     pvp=duel
+    police=cops
     mode=CLIENT
     attempt=0
     apply_roster(list,positions,h,day,rules)
@@ -388,14 +391,15 @@ func nickname(s:String):
 func update_room():
     if mode==HOST:
         for id in members:
-            if id!=1:roster.rpc_id(id,members,slots,room_hour,room_cycle,room_mode,pvp)
+            if id!=1:roster.rpc_id(id,members,slots,room_hour,room_cycle,room_mode,pvp,police)
     if live:game.net_roster()
     notify_refresh()
 
 @rpc("authority","call_remote","reliable",0)
-func roster(list:Dictionary,positions:Dictionary,h:float,day:bool,rules:int,duel:bool):
+func roster(list:Dictionary,positions:Dictionary,h:float,day:bool,rules:int,duel:bool,cops:bool):
     if mode==CLIENT:
         pvp=duel
+        police=cops
         apply_roster(list,positions,h,day,rules)
 
 func apply_roster(list,positions,h,day,rules):

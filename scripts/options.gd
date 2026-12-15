@@ -43,7 +43,7 @@ var cfg = {
     "map":0, "mode":0, "hour":14, "day_cycle":true, "nickname":"Пельмень", "port":27842,
     "wallet":0, "total_xp":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
     "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
-    "records":[0,0], "tour":[0,0], "hints":true, "blood":true
+    "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true
 }
 var is_test := false
 var display_live := false

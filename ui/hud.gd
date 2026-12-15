@@ -45,24 +45,27 @@ func render_game():
     var patrol=game.patrol
     if patrol.restart_at>=0.:
         shade(.53)
-        var caught=tr2("Патруль заметил хлопушку","Patrol spotted your popper") if patrol.reason=="item" else tr2("Патруль заметил тело рядом","Patrol spotted a body nearby")
+        var caught=tr2("Полиция вас догнала","Police caught you") if patrol.suspect==net.me else tr2("Полиция догнала напарника","Police caught your teammate")
         center(caught,0,cy-16,w,41,SALMON,HEAD,5)
         center(tr2("Раунд начнётся заново","Restarting round"),0,cy+44,w,28,PAPER,HEAD,4)
         return
     var eta=maxi(0,ceili(patrol.next_at-game.game_clock))
     var status=tr2("Патруль через %d:%02d","Patrol in %d:%02d")%[eta/60,eta%60]
     if patrol.visible:status=tr2("Патруль в городе","Patrol on duty")
-    rect(35,235,255,42,BACK,12)
-    var flash=patrol.visible and int(now*6.)%2==0
-    draw_circle(Vector2(57,256),7,SALMON if flash else Color("58acff"),true,-1,true)
-    text(status,76,263,19,PAPER,HEAD,207)
-    if patrol.visible and not p.bare and game.sitting<0:
+    if net.police:
+        var chase=patrol.suspect!=0
+        if chase:status=tr2("ЗА ВАМИ ПОГОНЯ","IN PURSUIT") if patrol.suspect==net.me else tr2("Погоня за другом","Chasing teammate")
+        rect(35,235,255,42,BACK,12)
+        var flash=patrol.visible and int(now*6.)%2==0
+        draw_circle(Vector2(57,256),7,SALMON if flash else Color("58acff"),true,-1,true)
+        text(status,76,263,19,SALMON if chase else PAPER,HEAD,207)
+    if patrol.visible and not patrol.suspect and not p.bare and game.sitting<0:
         var key=Prefs.keyname("duck" if car else "swap")
         text(key+tr2("   Убрать хлопушку","   Holster"),36,308,21,GOLD,HEAD,310,HORIZONTAL_ALIGNMENT_LEFT,4)
-    if net.pvp and game.units.has(net.me):
+    if (net.pvp or net.police) and game.units.has(net.me):
         var me=game.units[net.me]
         rect(35,169,221,53,BACK,14)
-        text("PvP   %d / %d HP"%[me.hp,me.max_hp],49,203,21,MINT if me.hp>30 else SALMON,HEAD)
+        text(("PvP   " if net.pvp else "")+"%d / %d HP"%[me.hp,me.max_hp],49,203,21,MINT if me.hp>30 else SALMON,HEAD)
         if me.hp==0:
             rect(cx-250,cy-45,500,90,BACK,18)
             center(tr2("Возрождение…","Respawning…"),cx-240,cy+10,480,32,GOLD,HEAD)
@@ -268,6 +271,10 @@ func map_page():
         rect(q.x-5,q.y-4,10,8,SKY,2)
     if game.patrol.visible:
         var q=map_coord(mid,game.patrol.position)
+        if game.patrol.suspect:
+            for idx in game.patrol.crew:
+                var officer=game.crowd[idx]
+                if officer.hp:draw_circle(map_coord(mid,officer.position),6,SALMON,true,-1,true)
         draw_circle(q,12,INK,true,-1,true)
         draw_circle(q,9,SALMON if int(now*6.)%2 else Color("58acff"),true,-1,true)
         center(tr2("Патруль","Patrol"),q.x-65,q.y-17,130,18,PAPER,HEAD,4)

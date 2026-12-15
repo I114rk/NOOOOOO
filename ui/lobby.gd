@@ -36,10 +36,11 @@ func lobby_page():
     else:
         text(tr2("Режим","Game mode"),a,y+403,24,PAPER)
         right(tr2(Prefs.MODES[net.room_mode],["Free roam","Three minutes"][net.room_mode]),a+239,y+403,300,23,GOLD,HEAD)
-    toggle("pvp",tr2("PvP · урон игрокам","PvP · player damage"),a,y+425,539,net.pvp,host)
+    toggle("pvp","PvP",a,y+425,207,net.pvp,host)
+    toggle("police",tr2("Полиция","Police"),a+264,y+425,275,net.police,host)
     slider("hour",tr2("Время начала","Start time"),a,y+479,539.,net.room_hour,0,23,":00",1,host)
     toggle("day_cycle",tr2("Смена освещения","Day and night lighting"),a,y+551,539,net.room_cycle,host)
-    text(tr2("Часы идут всегда. Патруль каждые 4 часа.","Clock always runs. Patrol every 4 hours."),a,y+622,19,SKY)
+    text(tr2("Патруль каждые 4 часа. Возможна погоня.","Patrol every 4 hours. Pursuits enabled.") if net.police else tr2("Без патрулей и погонь","No patrols or pursuits"),a,y+622,19,SKY)
     line(Vector2(x+625,y+137),Vector2(x+625,y+615),MID)
     text(tr2("В лобби","In the lobby"),b,y+165,30,PAPER,HEAD)
     right("%d  /  %d"%[net.members.size(),net.MAX_PLAYERS],b+355,y+165,173,23,MINT,HEAD)

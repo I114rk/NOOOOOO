@@ -367,6 +367,16 @@ func receive_event(type,data):
     match type:
         "roster_size":ensure_crowd(data[0])
         "patrol_state":patrol.sync(data)
+        "chase":patrol.begin_chase(data)
+        "patrol_pop":
+            var a=crowd[data[0]]
+            a.rig.recoil=1.
+            var from=a.position+Vector3.UP*1.28
+            var dir=from.direction_to(data[1])
+            Sound.at("blast",from,-4.,1.25)
+            fx.spray(from+dir*.85,dir,"pop",28,.53)
+            fx.spray(data[1]-dir*.48,-dir,"paper",15,.4)
+            if link.me==data[2]:player.impact=.38
         "caught":
             patrol.restart_at=game_clock+2.6
             patrol.reason=data[0]

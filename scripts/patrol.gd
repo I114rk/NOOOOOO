@@ -13,6 +13,11 @@ var lamps=[]
 var next_at=0.
 var restart_at=-1.
 var reason=""
+var suspect=0
+var last_seen=Vector3.ZERO
+var lost_at=0.
+var fire_at=0.
+var next_shooter=0
 var shift=0
 var waypoint=1
 var elapsed=0.
@@ -54,6 +59,8 @@ func setup(g):
             wheels.append(wheel)
 
 func reset(hour):
+    suspect=0
+    reason=""
     next_at=(4.-fposmod(hour,4.))*HOUR
     restart_at=-1.
     shift=0
@@ -88,9 +95,36 @@ func dispatch():
     game.link.distribute("patrol_state",[ids.slice(0,2),transform,next_at-game.game_clock,shift])
 
 func snapshot():
-    return [crew.duplicate(),transform,next_at-game.game_clock,shift,true]
+    return [crew.duplicate(),transform,next_at-game.game_clock,shift,chase_state()]
+
+func chase_state():
+    var feet=[]
+    for id in crew:feet.append(game.crowd[id].position)
+    return [suspect,reason,feet]
+
+func begin_chase(data):
+    suspect=data[0]
+    reason=data[1]
+    fire_at=game.game_clock+1.35
+    next_shooter=0
+    lost_at=game.game_clock+6.
+    for i in crew.size():
+        var a=game.crowd[crew[i]]
+        if not a.hp:continue
+        a.position=data[2][i]
+        a.net_pos=a.position
+        a.net_yaw=a.rotation.y
+        a.rig.empty_hands=false
+        a.collision_mask=67
+        a.state=4
+        a.think=0.
+        a.got_path=false
+    Sound.at("horn",position,-3.,1.24)
 
 func sync(data):
+    if suspect and data[0].is_empty():game.announce(Prefs.loc("Погоня окончена","Pursuit ended"))
+    suspect=0
+    reason=""
     for id in crew:
         var old=game.crowd[id]
         if old.hp:old.reset()
@@ -110,7 +144,8 @@ func sync(data):
         a.collision_layer=4
         a.state=3
     if visible:
-        seats()
+        if data.size()>4 and data[4][0]:begin_chase(data[4])
+        else:seats()
         Sound.at("horn",position,-5.,1.45)
 
 func seats():
@@ -128,8 +163,11 @@ func receive(buf):
         goal=Transform3D(Basis(Vector3.UP,buf[3]),Vector3(buf[1],.045,buf[2]))
 
 func clear_view(origin,at,car):
-    var query=PhysicsRayQueryParameters3D.create(origin,at,65,[get_rid()])
-    if car>=0:query.exclude=[get_rid(),game.city.cars[car].get_rid()]
+    var query=PhysicsRayQueryParameters3D.create(origin,at,65)
+    var skip:Array[RID]=[]
+    if not suspect:skip.append(get_rid())
+    if car>=0:skip.append(game.city.cars[car].get_rid())
+    query.exclude=skip
     return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func spotted():
@@ -140,34 +178,104 @@ func spotted():
         var delta=at-origin
         if delta.length_squared()>32.*32. or delta.normalized().dot(-basis.z)<-.22:continue
         if not clear_view(origin,at,u.car):continue
-        if not u.empty and u.bench<0:return "item"
+        if not u.empty and u.bench<0:return [u,"item"]
         for a in game.crowd:
             if a.hp or not a.visible:continue
             var hip=a.rig.hip_world()
-            if hip.distance_squared_to(u.pos)<25. and clear_view(origin,hip,-1):return "body"
-    return ""
+            if hip.distance_squared_to(u.pos)<25. and clear_view(origin,hip,-1):return [u,"body"]
+    return []
+
+func dismount(u,why):
+    var feet=[]
+    var q=PhysicsShapeQueryParameters3D.new()
+    q.shape=CapsuleShape3D.new()
+    q.shape.height=1.85
+    q.shape.radius=.36
+    q.collision_mask=67
+    for i in crew.size():
+        var side=-1. if i==0 else 1.
+        var at=position+Vector3.UP*1.1
+        for offset in [Vector3(side*1.65,0,0),Vector3(side*1.65,0,-1.7),Vector3(side*.6,0,-2.8),Vector3(side*.6,0,2.8)]:
+            var candidate=transform*offset
+            q.transform=Transform3D(Basis.IDENTITY,candidate+Vector3.UP*.96)
+            if get_world_3d().direct_space_state.intersect_shape(q,1).is_empty():
+                at=candidate
+                break
+        feet.append(at)
+    last_seen=u.pos
+    game.link.distribute("chase",[u.id,why,feet])
+
+func chase(dt,now):
+    var u=game.units.get(suspect)
+    if not u or not u.hp or now>=lost_at:
+        game.link.distribute("patrol_state",[[],transform,next_at-now,shift])
+        return
+    var shooters=[]
+    var at=game.eye(u)
+    for id in crew:
+        var a=game.crowd[id]
+        if not a.hp:continue
+        var origin=a.position+Vector3.UP*1.38
+        var distance=origin.distance_to(at)
+        var seen=distance<38. and clear_view(origin,at,u.car)
+        if seen:
+            lost_at=now+6.
+            last_seen=u.pos
+            if distance<19.:shooters.append(a)
+        a.think-=dt
+        if not seen and a.think<=0. and game.city.can_route():
+            a.destination(last_seen)
+            a.think=.36
+        var dest=last_seen
+        if not seen and a.got_path and not a.agent.is_navigation_finished():dest=a.agent.get_next_path_position()
+        var dir=(dest-a.position).slide(Vector3.UP)
+        var moving=dir.length()>(3. if seen else .25)
+        if dir.length_squared()>.01:a.rotation.y=lerp_angle(a.rotation.y,atan2(-dir.x,-dir.z),1.-exp(-dt*13.))
+        var desired=dir.normalized()*7.2 if moving else Vector3.ZERO
+        for other in crew:
+            if other==id or not game.crowd[other].hp:continue
+            var gap=(a.position-game.crowd[other].position).slide(Vector3.UP)
+            if gap.length()<1.25:desired+=gap.normalized()*(1.25-gap.length())*5.
+        desired.y=maxf(-12.,a.velocity.y-22.*dt)
+        a.velocity=a.velocity.move_toward(desired,dt*32.)
+        a.move_and_slide()
+        a.pace=a.velocity.slide(Vector3.UP).length()
+    if now<fire_at or shooters.is_empty() or u.safe_until>now:return
+    var shooter=shooters[next_shooter%shooters.size()]
+    next_shooter+=1
+    fire_at=now+.9
+    var hp=maxi(0,u.hp-20)
+    game.link.distribute("patrol_pop",[shooter.idx,at,u.id])
+    game.link.distribute("health",[u.id,hp,u.max_hp])
+    if not hp:
+        u.respawn=now+4.
+        game.link.distribute("caught",[reason])
 
 func step(dt):
+    if not game.link.police:return
     var now=game.game_clock
     var host=game.link.authority()
     if restart_at>=0.:
         if host and now>=restart_at:game.link.start_round()
         return
-    if host and now>=next_at:dispatch()
+    if host and now>=next_at and not visible:dispatch()
     if not visible:return
     var before=position
+    for i in 2:lamps[i].light_energy=5. if int(now*6.)%2==i else .05
     if host:
         elapsed+=dt
-        var target=point(waypoint)
-        var delta=target-position
-        if delta.length()<2.:
-            waypoint+=1
-            if waypoint<ROUTE.size():delta=point(waypoint)-position
         var alive=false
         for id in crew:
             var a=game.crowd[id]
             if a.hp and not a.rig.flail:alive=true
-        if waypoint>=ROUTE.size() or elapsed>140. or blocked>9. or not alive:
+        if suspect and alive:
+            chase(dt,now)
+            return
+        var delta=point(waypoint)-position
+        if delta.length()<2.:
+            waypoint+=1
+            if waypoint<ROUTE.size():delta=point(waypoint)-position
+        if not alive or waypoint>=ROUTE.size() or elapsed>140. or blocked>9.:
             game.link.distribute("patrol_state",[[],transform,next_at-now,shift])
             return
         rotation.y=lerp_angle(rotation.y,atan2(-delta.x,-delta.z),1.-exp(-dt*7.))
@@ -176,8 +284,7 @@ func step(dt):
         if now>=check_at:
             check_at=now+.12
             var caught=spotted()
-            if caught!="":game.link.distribute("caught",[caught])
+            if not caught.is_empty():dismount(caught[0],caught[1])
     else:transform=transform.interpolate_with(goal,1.-exp(-dt*18.))
-    seats()
+    if not suspect:seats()
     for wheel in wheels:wheel.rotation.x-=before.distance_to(position)/.37
-    for i in 2:lamps[i].light_energy=5. if int(now*6.)%2==i else .05

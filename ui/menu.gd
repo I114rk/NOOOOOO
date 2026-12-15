@@ -1,5 +1,5 @@
 extends "res://ui/painter.gd"
-const VERSION="BETA 9   /   PC"
+const VERSION="BETA 10   /   PC"
 var stick_dir=Vector2.ZERO
 var repeat_at=0.
 const KEYS_RU=["Вперёд","Назад","Влево","Вправо","Бег","Прыжок / тормоз","Присесть","Выстрел / удар","Прицел / блок","Перезарядка","Действие / выход","Осмотр","Убрать / достать","Говорить","Гудок","Камера машины","Улучшения","Карта и метки","Счёт","Найти утку","На площадь · держать"]
@@ -284,6 +284,12 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if id=="police" and net.authority() and not net.live:
+        net.police=not net.police
+        Prefs.cfg.police=net.police
+        Prefs.save()
+        net.update_room()
+        return
     if id=="pvp" and net.authority() and not net.live:
         net.pvp=not net.pvp
         net.own_pvp=net.pvp

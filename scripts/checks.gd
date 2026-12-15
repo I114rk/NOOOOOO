@@ -409,7 +409,7 @@ func pair():
         game.patrol.next_at=game.game_clock
         await physics(3)
         place(game.patrol.position-game.patrol.basis.z*17.)
-        check(await wait_for(func():return net.epoch!=old_epoch and net.active.size()==1,5500),"host restart after patrol")
+        check(await wait_for(func():return net.epoch!=old_epoch and net.active.size()==1,11000),"host restart after patrol")
         await delay(.4)
         game.back()
         await delay(.24)
@@ -425,11 +425,13 @@ func pair():
         print("QA received ",game.net_events," score host=",game.units[1].score," ducks=",game.ducks)
         var old_epoch=net.epoch
         check(await wait_for(func():return game.patrol.reason=="item",3600),"patrol alert on guest")
-        check(await wait_for(func():return old_epoch!=net.epoch and game.ducks==0,4800),"guest restart after patrol")
+        check(await wait_for(func():return game.units[1].hp<100,3500),"police damage replicated")
+        check(await wait_for(func():return old_epoch!=net.epoch and game.ducks==0,9500),"guest restart after patrol")
         check(await wait_for(func():return ui.page=="lobby",5500),"host lobby reset")
     check(game.menu_mode and not net.live and net.members.size()==2,"back in lobby")
     if local_host:
         net.apply_time(21.,true,1)
+        await hit("police")
         await hit("pvp")
         await delay(.58)
         await hit("start")
@@ -447,6 +449,7 @@ func pair():
         check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
         check(absf(game.env.hour-21.)<.47,"night selected")
         check(net.pvp,"guest received PvP")
+        check(not net.police,"host disabled police")
         check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
         check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
@@ -866,6 +869,15 @@ func routes():
 func patrol_test():
     await hit("play")
     net.apply_time(14.,false,0)
+    await hit("police")
+    await hit("start")
+    game.patrol.next_at=0.
+    await physics(8)
+    check(not net.police and not game.patrol.visible,"patrol off")
+    game.back()
+    await steps(4)
+    if ui.page=="title":await hit("play")
+    await hit("police")
     await hit("start")
     await physics(8)
     for i in 32:
@@ -926,6 +938,15 @@ func patrol_test():
     game.player.fists(false)
     await physics(12)
     check(patrol.reason=="item","item spotted")
+    var cop=game.crowd[patrol.crew[1]]
+    var distance=cop.position.distance_to(game.player.position)
+    await physics(54)
+    check(cop.position.distance_to(game.player.position)<distance-2. and patrol.restart_at<0.,"officer runs")
+    look_at_point(cop.position+Vector3.UP)
+    await snap("pursuit")
+    await physics(50)
+    check(game.units[1].hp==80 and not net.pvp,"patrol damage independent of pvp")
+    check(await wait_for(func():return patrol.restart_at>=0.,6000),"caught after hp depleted")
     await snap("caught")
     await physics(170)
     check(net.epoch>id and car.cargo<0 and npc.visible and npc.hp==100 and not patrol.visible,"restart")
@@ -937,6 +958,9 @@ func patrol_test():
     game.bonk(0,Vector3.RIGHT,1,"",false,false,null,100)
     await physics(12)
     check(patrol.reason=="body","body spotted")
+    place(Vector3(0,.15,9.))
+    await physics(385)
+    check(not patrol.visible and not patrol.suspect and game.units[1].hp==100,"escape without restart")
 
 func pad_press(button):
     for down in [true,false]:

@@ -299,6 +299,7 @@ func send_world(id):
     for car in city.cars:
         if car.cargo>=0:link.direct(id,"cargo",[car.idx,car.cargo])
     link.direct(id,"patrol_state",patrol.snapshot())
+    if patrol.restart_at>=0.:link.direct(id,"caught",[patrol.reason])
     for index in barrel_returns:link.direct(id,"spent",[index])
     send_fixtures(0,id)
     for offset in range(0,city.props.size(),23):
@@ -395,7 +396,7 @@ func accept_stream(packet,buf):
                 var a=crowd[start+i/6]
                 a.net_pos=Vector3(buf[i],buf[i+1],buf[i+2])
                 a.net_speed=buf[i+4]
-                if not a.rig.flail and not a.officer:
+                if not a.rig.flail and (not a.officer or patrol.suspect):
                     if a.net_pos.distance_squared_to(a.position)>80.:a.position=a.net_pos
                     a.net_yaw=buf[i+3]
                     a.state=int(buf[i+5])
