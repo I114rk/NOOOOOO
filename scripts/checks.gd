@@ -43,6 +43,8 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--bounds" in args:
+        await bounds()
     elif "--beta5" in args:
         await beta5()
     elif "--world" in args:
@@ -813,6 +815,53 @@ func effects():
         check(paint.active_count==0 and paint.drops.is_empty(),"all marks expired")
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
+
+func bounds():
+    await hit("play")
+    await hit("start")
+    await physics(12)
+    var city=game.city
+    var p=game.player
+    var car=city.cars[0]
+    var space=game.get_world_3d().direct_space_state
+    for side in 4:
+        var angle=side*PI*.5
+        var outward=Vector3.FORWARD.rotated(Vector3.UP,angle)
+        var along=Vector3.RIGHT.rotated(Vector3.UP,angle)
+        var edge=outward*city.limit+along*28.
+        for offset in [0.,city.limit]:
+            var corner=outward*city.limit+along*offset+Vector3.UP*33.
+            var dir=(outward+along*offset/city.limit).normalized()
+            check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(corner-dir*3.,corner+dir*3.,1)).is_empty(),"high edge %d / %s"%[side,offset])
+        place(edge-outward*9.+Vector3.UP*.1,angle)
+        await physics(5)
+        if side==0:await snap("closure")
+        Input.action_press("north")
+        Input.action_press("sprint")
+        await physics(81)
+        Input.action_release("north")
+        Input.action_release("sprint")
+        check(city.in_bounds(p.position) and p.position.dot(outward)>city.limit-1.,"pedestrian edge %d"%side)
+        car.position=edge-outward*6.+Vector3.UP*.034
+        car.rotation.y=angle
+        place(car.position+along*1.6)
+        net.request(game.USE,car.mark)
+        check(game.drive_id==0,"enter car at edge")
+        car.speed=26.
+        car.velocity=outward*26.
+        Input.action_press("north")
+        await physics(28)
+        Input.action_release("north")
+        check(city.in_bounds(car.position,2.) and car.position.dot(outward)>city.limit-4.,"vehicle edge %d"%side)
+        car.rotation.y=angle-PI*.5
+        car.position=edge-outward*1.24+Vector3.UP*.034
+        net.request(game.EXIT_CAR)
+        check(game.drive_id<0 and city.in_bounds(p.position,.38),"exit inside %d"%side)
+        car.reset()
+    place(Vector3(0,29,-112))
+    look_at_point(Vector3(0,0,-134))
+    await physics(4)
+    await snap("roof_edge")
 
 func beta5():
     await hit("play")

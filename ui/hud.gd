@@ -219,11 +219,13 @@ func map_page():
         var ext=Vector2(maxf(box.x,1.),maxf(box.z,1.))*2.57
         draw_rect(Rect2(-ext*.5,ext),Color("476579"))
     draw_set_transform(Vector2.ZERO)
-    for a in [-84.,-28.,28.,84.]:
+    var edge=(game.city.limit-.25)*2.57
+    for a in game.city.road_centers():
         var v=Vector2(a*2.57,0)
-        line(mid+v+Vector2(0,-342),mid+v+Vector2(0,342),NAVY,27.)
+        line(mid+v+Vector2(0,-edge),mid+v+Vector2(0,edge),NAVY,27.)
         v=Vector2(0,a*2.57)
-        line(mid+v+Vector2(-342,0),mid+v+Vector2(342,0),NAVY,27.)
+        line(mid+v+Vector2(-edge,0),mid+v+Vector2(edge,0),NAVY,27.)
+    draw_rect(Rect2(mid-Vector2.ONE*edge,Vector2.ONE*edge*2.),SKY,false,2.)
     for ramp in game.city.ramp_tests:
         if ramp[0].y>.5:continue
         var pos=map_coord(mid,ramp[0])
@@ -254,7 +256,7 @@ func map_page():
         var team_pos=map_coord(mid,game.team_point)
         draw_dashed_line(map_coord(mid,game.player.position),team_pos,MINT,2.4,8.,true,true)
         map_pin(team_pos-Vector2(0,19),MINT)
-    if hot("pin",mid.x-324,mid.y-324,648,648) and key_focus!="pin":
+    if hot("pin",mid.x-edge,mid.y-edge,edge*2.,edge*2.) and key_focus!="pin":
         draw_circle(cursor,9.,MINT,false,2.5,true)
     var a=x+785
     text(tr2("Переполох","Turmoil"),a,y+125,39,PAPER,Art.font_title,344)

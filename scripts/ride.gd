@@ -245,6 +245,7 @@ func exit_pos():
     q.collision_mask=67
     for offset in [Vector3(-1.72,0,0),Vector3(1.72,0,0),Vector3(0,0,2.96),Vector3(0,0,-2.96),Vector3(0,2.08,0)]:
         var at=global_transform*offset+Vector3.UP*.091
+        if not game.city.in_bounds(at,shape.radius):continue
         q.transform=Transform3D(Basis.IDENTITY,at+Vector3.UP*.935)
         if space.intersect_shape(q,1).is_empty():return at
     return position+Vector3.UP*2.33

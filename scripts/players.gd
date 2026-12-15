@@ -221,7 +221,7 @@ func receive_pose(id,data,verify):
             ride.input_state(Vector2(data[7],data[8]),data[9]>.5)
     elif u.bench<0:
         if verify:
-            if absf(pos.x)>city.limit+2 or absf(pos.z)>city.limit+2 or pos.y>63 or pos.y< -4.:return
+            if not city.in_bounds(pos) or pos.y>63 or pos.y< -4.:return
             var elapsed=clampf(game_clock-u.pose_time,.03,.81)
             if u.pose_time>=0. and pos.distance_to(u.pos)>elapsed*40.+3.45:
                 if link.throttle(id,"adjust",820):relocate(id,u.pos,u.yaw)

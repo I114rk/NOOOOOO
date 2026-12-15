@@ -7,9 +7,12 @@ func build(g,id,client=false):
     boundary()
     finish()
 
-func common():
+func road_centers():
     var slot=[28.,84.] if zone==0 else [22.,65.]
-    var roads=[-slot[1],-slot[0],slot[0],slot[1]]
+    return [-slot[1],-slot[0],slot[0],slot[1]]
+
+func common():
+    var roads=road_centers()
     for x in roads:
         avenue(0,x,-limit,limit)
         avenue(1,x,-limit,limit)
@@ -94,11 +97,58 @@ func downtown():
         if absf(x)<88. and absf(z)<88.:continue
         for k in 6:tuft(Vector3(x+randf2(-.8,.8),0,z+randf2(-1.,1.)),1.)
 
+func in_bounds(pos,margin=0.):
+    return maxf(absf(pos.x),absf(pos.z))<=limit-.25-margin
+
+func perimeter_fence(start,end):
+    var sections=ceili((end-start)/3.6)
+    var width=(end-start)/sections
+    for i in sections:
+        var x=start+width*(i+.5)
+        block(Vector3(x,.24,0),Vector3(width,.48,.42),STONE,false,"panel")
+        block(Vector3(x,1.08,0),Vector3(width,1.3,.17),"427b78" if i%2 else "508780")
+        block(Vector3(x,1.76,0),Vector3(width,.1,.25),RAIL)
+        block(Vector3(x-width*.5,.955,0),Vector3(.19,1.91,.37),MILK)
+        for j in 5:
+            block(Vector3(x+(j-2)*width/5.,1.08,.1),Vector3(.055,1.22,.06),"66a097",false,"plain",0.,1)
+
+func road_closure(x):
+    # Local +Z points into town. Extend the road visually behind the barricade.
+    flat(Vector3(x,0,-5.),11.44,10.,"767887","road",.011)
+    for i in 12:
+        var center=x+(i-5.5)*1.4
+        var color=RED if i%2 else WHITE
+        block(Vector3(center,.23,0),Vector3(1.39,.45,.5),color)
+        block(Vector3(center,.69,0),Vector3(1.35,.49,.32),color)
+        block(Vector3(center,.73,.17),Vector3(.79,.12,.04),MILK if i%2 else YELLOW)
+        if i%3==0:
+            tube(Vector3(center,.99,0),.115,.12,DARK)
+            tube(Vector3(center,1.13,0),.085,.18,YELLOW,"bulb")
+    for side in [-1,1]:
+        tube(Vector3(x+side*1.93,1.48,0),.069,1.25,RAIL)
+    block(Vector3(x,2.,0),Vector3(5.14,1.04,.16),MILK)
+    block(Vector3(x,2.,.09),Vector3(4.99,.9,.045),RED)
+    words("РЕМОНТ ДОРОГИ",Vector3(x,2.,.13),.35,WHITE)
+
 func boundary():
     place()
+    # Continuous ground under the skyline when viewed from the new rooftops.
+    flat(Vector3.ZERO,limit*6.,limit*6.,"83b565","lawn",-.12)
+    for side in 4:
+        var angle=side*PI*.5
+        place(Vector3.FORWARD.rotated(Vector3.UP,angle)*limit,angle)
+        # Overlap the corners and cover jumps from the tallest roof.
+        solid(Vector3(0,32.,-.75),Vector3(limit*2.+4.,72.,2.),0.,false)
+        flat(Vector3(0,0,-10.),limit*2.+28.,8.,"767887","road",-.01+side*.002)
+        flat(Vector3(0,0,-15.),limit*2.+32.,2.,"e2ddd0","walk",.018+side*.002)
+        var start=-limit
+        for x in road_centers():
+            perimeter_fence(start,x-8.4)
+            road_closure(x)
+            start=x+8.4
+        perimeter_fence(start,limit)
+    place()
     for i in [-1,1]:
-        solid(Vector3(i*limit,11.,0),Vector3(.5,24.,limit*2),0.,false)
-        solid(Vector3(0,11.,i*limit),Vector3(limit*2,24.,.5),0.,false)
         for j in range(13):
             var x=limit*(j/6.-1.)
             var h=randf2(11.,33.)
@@ -107,8 +157,10 @@ func boundary():
             block(Vector3(i*(limit+24.),h*.5-1.,x),Vector3(16.,h,16.),c,false,"panel")
             for y in range(4):
                 block(Vector3(x,3.+h*.17*y,i*(limit+15.99)),Vector3(14.,1.5,.2),BLUE)
+                block(Vector3(i*(limit+15.99),3.+h*.17*y,x),Vector3(.2,1.5,14.),BLUE)
         for k in range(23):
             var x=limit*(k/11.-1.)
-            tree(Vector3(x,0,i*(limit+3.)),randf2(1.27,2.),k%3)
-            tree(Vector3(i*(limit+2.7),0,x),randf2(1.17,2.),k%3)
+            if road_centers().any(func(road):return absf(x-road)<9.):continue
+            tree(Vector3(x,0,i*(limit+4.)),randf2(1.17,1.56),k%3)
+            tree(Vector3(i*(limit+4.),0,x),randf2(1.17,1.56),k%3)
     place()
