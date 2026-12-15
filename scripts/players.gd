@@ -96,7 +96,7 @@ func create_unit(id):
     return {"pos":p,"yaw":0.,"pitch":0.,"speed":0.,"bent":false,"air":false,"fast":false,
         "empty":false,"car":-1,"role":0,"hold":-1,"bench":-1,"score":0,"xp":0,"chain":0,"until":0.,
         "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"id":id,"ready":id==link.me,
-        "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],
+        "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],"seat_pose":0,
         "uid":clampi(i,0,7),"pose_time":-1.,"tag":link.members[id],"revision":0}
 
 func clear_players():
@@ -167,6 +167,11 @@ func animate_guests(dt):
             n[0].position=n[0].position.lerp(desired,1.-exp(-dt*17.))
         n[0].rotation.y=lerp_angle(n[0].rotation.y,u.yaw,1.-exp(-dt*20.))
         n[1].empty_hands=u.empty
+        if u.car>=0:
+            var pose=Vector4.ZERO
+            for i in 4:pose[i]=float((u.seat_pose>>(4*i))&15)/15.
+            n[1].seat_pose=n[1].seat_pose.lerp(pose,1.-exp(-dt*30.))
+        else:n[1].seat_pose=Vector4.ZERO
         n[1].animate(dt,u.speed if u.car<0 else 0.,false,u.bench>=0,0,link.voice.in_chat.has(id),u.pitch,u.bent and u.car<0)
         n[2].text=("●  " if link.voice.in_chat.has(id) else "")+u.tag
         if link.pvp:n[2].text+="  %d HP"%u.hp
@@ -183,6 +188,13 @@ func pose_data():
     var next_pitch=look.global_rotation.x if drive_id>=0 else player.pitch
     var axis=Input.get_vector("west","east","north","south") if not paused and drive_id>=0 else Vector2.ZERO
     var flags=(1 if player.crouch>.45 else 0)|(2 if player.bare else 0)|(4 if player.jumping and drive_id<0 else 0)|(8 if player.sprinting and drive_id<0 else 0)
+    if drive_id>=0:
+        # Preserve the integer flags and the motion packet's numeric range.
+        # A float32 below 16 has room for 16 exact fractional bits.
+        var pose=player.gun.seat_pose()
+        var packed=0
+        for i in 4:packed|=roundi(clampf(pose[i],0.,1.)*15.)<<(4*i)
+        flags+=packed/65536.
     return PackedFloat32Array([player.position.x,player.position.y,player.position.z,next_yaw,next_pitch,player.speed,flags,axis.x,axis.y,1. if paused or Input.is_action_pressed("jump") else 0.,player.stamina,player.gun.ammo,units[link.me].revision])
 
 # Reliable changes of seat / position and unreliable movement arrive on
@@ -225,6 +237,7 @@ func receive_pose(id,data,verify):
     u.empty=bool(f&2)
     u.air=bool(f&4)
     u.fast=bool(f&8)
+    u.seat_pose=clampi(roundi((data[6]-f)*65536.),0,65535) if u.car>=0 else 0
 
 func replay_pose():
     var buf=PackedFloat32Array()
@@ -233,6 +246,7 @@ func replay_pose():
         if not u.ready:continue
         if u.car>=0:u.pos=city.cars[u.car].position
         var f=int(u.bent)+int(u.empty)*2+int(u.air)*4+int(u.fast)*8
+        f+=u.seat_pose/65536.
         buf.append_array(PackedFloat32Array([id>>16,id&65535,u.pos.x,u.pos.y,u.pos.z,u.yaw,u.pitch,u.speed,f]))
     return buf
 

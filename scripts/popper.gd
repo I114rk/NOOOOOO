@@ -204,6 +204,10 @@ func sleeve(n,dir):
     var segment=n.position-n.get_parent().to_local(to_global(dir))
     n.basis=Basis(Quaternion(Vector3.UP,segment.normalized())).scaled_local(Vector3(.91,maxf(.93,segment.length()/.52),.91))
 
+# Both views sample the same manual animation clock.
+func seat_pose() -> Vector4:
+    return Vector4(load_weight,insert,examine,other_side*examine)
+
 func pose(dt,speed,cycle,ads,land):
     phase+=dt
     step_weight=lerpf(step_weight,clampf(speed*.153,0.,1.25),1.-exp(-dt*12.))

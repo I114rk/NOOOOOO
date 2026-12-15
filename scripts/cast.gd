@@ -38,6 +38,7 @@ var hop=0.
 var held:Node3D
 var empty_hands=false
 var recoil=0.
+var seat_pose=Vector4.ZERO
 var variant=0
 var crosses:BoneAttachment3D
 
@@ -174,13 +175,16 @@ func animate(dt:float,speed:float,fear:bool,sit:bool,gesture:int,mouth:bool,look
     var ask=minf(1.,greeting)
     if is_guest:
         recoil=move_toward(recoil,0.,dt*5.)
-        rot(3,1.14,.33,-.19)
-        rot(4,.98,.2,0.)
-        rot(5,1.25,-.3,.27)
-        rot(6,.7,-.12)
-        held.position.y=1.19+hop*.67-low
-        held.position.z=-.42+recoil*.089
-        held.rotation.x=look+.17*recoil
+        var loading=seat_pose.x
+        var reach=seat_pose.y
+        var examine=seat_pose.z
+        var turn=examine-2.*seat_pose.w
+        rot(3,1.14+.24*loading+.21*examine,.33+.17*turn,-.19-.18*loading)
+        rot(4,.98+.21*loading+.16*examine,.2+.17*turn,0.)
+        rot(5,1.25-.58*loading+.48*reach+.12*examine,-.3+.23*turn,.27+.22*loading)
+        rot(6,.7+.32*loading+.27*reach+.16*examine,-.12+.19*turn)
+        held.position=Vector3(.158-.085*loading-.1*examine,1.19+hop*.67-low+.09*loading+.12*examine,-.42+recoil*.089-.065*examine)
+        held.rotation=Vector3(look+.17*recoil+.18*loading+.12*examine,.26*loading+.73*turn,-.78*loading-.4*turn)
         held.visible=not empty_hands
         if empty_hands:
             rot(3,.86+recoil,.23,.15)

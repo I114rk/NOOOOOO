@@ -529,6 +529,8 @@ func seat_event(id,idx,role,where,yaw):
             rider.create(32+units[id].uid,true)
             rider.scale=Vector3.ONE*.864
         player.gun.reparent(riding,false)
+        # Keep the camera model clear of the roof when looking down.
+        player.gun.scale=Vector3.ONE*.52
         player.gun.hold=0.
         player.gun.visible=true
         riding.make_current()
@@ -540,6 +542,7 @@ func detach_local(where,yaw):
     if rider:rider.visible=false
     if drive_id>=0 and player.gun.get_parent()==riding:
         player.gun.reparent(player.cam,false)
+        player.gun.scale=Vector3.ONE
     drive_id=-1
     passenger=false
     player.at_wheel=false
@@ -552,10 +555,7 @@ func detach_local(where,yaw):
     player.disabled=paused
     player.velocity=Vector3.ZERO
     player.jumping=false
-    player.gun.stop_anim()
     player.gun.visible=true
-    player.gun.fill=false
-    player.gun.busy=0.
     player.gun.hold=0.
 
 func ride_camera(dt):
@@ -583,14 +583,15 @@ func ride_camera(dt):
         riding.global_position=riding.global_position.lerp(head,1.-exp(-dt*21.))
         if riding.global_position.distance_to(focus)>.013:
             riding.look_at(focus-orbit.z*1.31+Vector3.UP*.45)
+    player.gun.visible=first
+    player.gun.pose(dt,0.,clock*5.,Input.is_action_pressed("aim") and not paused,0.)
     if rider:
         rider.position=car.seat_center(int(passenger))
         rider.rotation.y=spin
         rider.visible=not first and rider.position.distance_squared_to(riding.position)>5.
+        rider.seat_pose=player.gun.seat_pose()
         if rider.visible:rider.animate(minf(dt,.04),0.,false,false,0,link.voice.talking,cam_pan.y)
     riding.fov=Prefs.cfg.fov+absf(car.speed)*.29-player.gun.aim*17.
-    player.gun.visible=first or player.gun.inspect or player.gun.fill
-    player.gun.pose(dt,absf(car.speed)*.09,clock*5.,Input.is_action_pressed("aim"),0.)
 
 func ride_fire():
     if drive_id<0:return
