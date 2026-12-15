@@ -1,0 +1,8 @@
+units("cm")
+coat = revolve([(10, -56), (11.3, -43), (10.8, -24), (9.5, -18), (9.8, -13), (8.4, -9), (6, -6)],segs=16) | move(0, 0, 0) | smooth(angle=48) | mat("fabric", color=(0.0314, 0.4745, 0.5294), metallic=0, roughness=0.69)
+cuff = revolve([(7.9, -12), (8.8, -10), (7.7, -8), (7.25, -2), (5.5, 1.4)],segs=16) | move(0, 0, 0) | smooth(angle=48) | mat("knit", color=(0.9608, 0.6039, 0.1412), metallic=0, roughness=0.64)
+stitch0 = torus(7.51,0.43,segs=16) | rot(0, 0, 0) | move(0, 0, -3.0) | smooth(angle=70) | mat("stitch", color=(0.9608, 0.8588, 0.5882), metallic=0, roughness=0.54)
+stitch1 = torus(7.7299999999999995,0.43,segs=16) | rot(0, 0, 0) | move(0, 0, -5.7) | smooth(angle=70) | mat("stitch", color=(0.9608, 0.8588, 0.5882), metallic=0, roughness=0.54)
+stitch2 = torus(7.95,0.43,segs=16) | rot(0, 0, 0) | move(0, 0, -8.4) | smooth(angle=70) | mat("stitch", color=(0.9608, 0.8588, 0.5882), metallic=0, roughness=0.54)
+seam = torus(9.76,0.7,segs=16) | rot(0, 0, 0) | move(0, 0, -14) | smooth(angle=70) | mat("jade", color=(0.098, 0.7843, 0.702), metallic=0.39, roughness=0.23)
+second = torus(10.63,1.43,segs=16) | rot(0, 0, 0) | move(0, 0, -21) | smooth(angle=70) | mat("vanilla", color=(1.0, 0.9333, 0.8078), metallic=0.16, roughness=0.27)

@@ -1,0 +1,5 @@
+units("cm")
+sleeve = revolve([(1.8, 0), (2.08, 0.4), (2.08, 7), (1.6, 7.45)],segs=20) | move(0, 0, 0) | smooth(angle=48) | mat("red", color=(0.9373, 0.2392, 0.1961), metallic=0.25, roughness=0.25)
+cup = cyl(2.24,2.4,segs=20,axis=z) | bevel(all,0.29,segs=2) | move(0, 0, 0.95) | smooth(angle=48) | mat("gold", color=(1.0, 0.6392, 0.1686), metallic=0.48, roughness=0.24)
+seal = torus(1.98,0.18,segs=16) | rot(0, 0, 0) | move(0, 0, 6.6) | smooth(angle=70) | mat("vanilla", color=(1.0, 0.9333, 0.8078), metallic=0.16, roughness=0.27)
+confetti = extrude2d([(0.0, 1.44), (-0.3821, 0.5259), (-1.3695, 0.445), (-0.6182, -0.2009), (-0.8464, -1.165), (-0.0, -0.65), (0.8464, -1.165), (0.6182, -0.2009), (1.3695, 0.445), (0.3821, 0.5259)],-0.42,-0.22) | move(0, 0, 0) | mat("vanilla", color=(1.0, 0.9333, 0.8078), metallic=0.16, roughness=0.27)

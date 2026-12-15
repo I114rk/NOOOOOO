@@ -1,0 +1,8 @@
+units("cm")
+column = revolve([(16, 0), (16, 28), (11, 52), (8, 54), (6.1, 444), (6.5, 455)],segs=10) | move(0, 0, 0) | smooth(angle=48) | mat("deep", color=(0.0549, 0.1412, 0.2196), metallic=0.27, roughness=0.36)
+band0 = cyl(10,8,segs=12,axis=z) | move(0, 0, 65) | smooth(angle=48) | mat("butter", color=(1.0, 0.8588, 0.3451), metallic=0.42, roughness=0.21)
+band1 = cyl(10,8,segs=12,axis=z) | move(0, 0, 77) | smooth(angle=48) | mat("deep", color=(0.0549, 0.1412, 0.2196), metallic=0.27, roughness=0.36)
+band2 = cyl(10,8,segs=12,axis=z) | move(0, 0, 89) | smooth(angle=48) | mat("butter", color=(1.0, 0.8588, 0.3451), metallic=0.42, roughness=0.21)
+arm = tube([(0, 0, 416), (0, 0, 453), (0, -24, 473), (0, -65, 494), (0, -109, 495)],r=4.45) | smooth(angle=60) | mat("deep", color=(0.0549, 0.1412, 0.2196), metallic=0.27, roughness=0.36)
+hood = box(37, 77, 16) | bevel(all,6,segs=2) | move(0, -124, 494) | smooth(angle=44) | mat("petrol", color=(0.0706, 0.3176, 0.3608), metallic=0.42, roughness=0.27)
+beam = box(30, 71, 10) | bevel(all,4.72,segs=2) | move(0, -124, 487) | smooth(angle=44) | mat("light", color=(1.0, 0.9098, 0.651), metallic=0.16, roughness=0.17)

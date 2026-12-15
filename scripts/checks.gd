@@ -1,0 +1,865 @@
+extends Node
+# Deterministic opt-in regression harness. --qa suppresses preferences, real voice
+# capture and the router. No outside traffic: network tests bind only to loopback.
+var game
+var net
+var ui
+var args
+var errors=[]
+var frames=0
+var local_host=false
+var path=""
+var joined=0
+var peer_id=0
+var running=false
+var timeout=0
+var file_prefix=""
+var duration=0
+var port=36957
+
+func setup(g):
+    process_mode=Node.PROCESS_MODE_ALWAYS
+    game=g
+    net=g.link
+    ui=g.ui.panel
+    args=OS.get_cmdline_user_args()
+    duration=Time.get_ticks_msec()
+    for arg in args:
+        if arg.begins_with("--port="):port=clampi(int(arg.trim_prefix("--port=")),1024,65535)
+        if arg.begins_with("--prefix="):file_prefix=arg.trim_prefix("--prefix=").validate_filename()
+    call_deferred("begin")
+
+func _process(_dt):
+    frames+=1
+    if running and Time.get_ticks_msec()>timeout:
+        running=false
+        print("QA FAILED timeout page ",ui.page," peer ",net.me," step ",frames," errors ",errors)
+        game.quit_game()
+
+func begin():
+    timeout=Time.get_ticks_msec()+85000
+    running=true
+    await steps(6)
+    if "--host-test" in args or "--client-test" in args:
+        if "--rejoin" in args:await rejoin()
+        else:await pair()
+    elif "--world" in args:
+        await world()
+    elif "--effects" in args:
+        await effects()
+    elif "--inputs" in args:
+        await inputs()
+    elif "--gallery" in args:
+        await gallery()
+    elif "--smoke" in args:
+        await smoke()
+    else:
+        running=false
+        return
+    running=false
+    print("QA ",("PASS" if errors.is_empty() else "FAILED")," ",errors,"  time_ms=",Time.get_ticks_msec()-duration," frames=",frames)
+    game.quit_game()
+
+func check(ok,msg):
+    if not ok:
+        errors.append(msg)
+        print("QA FAILED ",msg)
+
+func steps(n):
+    for i in n:await get_tree().process_frame
+
+func wait_for(predicate,ms=9000):
+    var until=Time.get_ticks_msec()+ms
+    while not predicate.call() and Time.get_ticks_msec()<until:await get_tree().process_frame
+    return predicate.call()
+
+func delay(t):
+    await get_tree().create_timer(t,true).timeout
+
+func snap(label):
+    if DisplayServer.get_name()=="headless":return
+    await RenderingServer.frame_post_draw
+    var image=get_viewport().get_texture().get_image()
+    var err=image.save_png("user://"+file_prefix+label+".png")
+    check(err==OK,"save "+label)
+
+func hit(id):
+    await steps(2)
+    for el in ui.bounds:
+        if el[1]!=id:continue
+        click_at(el[0].get_center())
+        await steps(2)
+        return true
+    if DisplayServer.get_name()=="headless":
+        ui.click(id)
+        await steps(2)
+        return true
+    check(false,"button "+id+" on "+ui.page)
+    return false
+
+func click_at(pos):
+    for on in [true,false]:
+        var e=InputEventMouseButton.new()
+        e.global_position=pos
+        e.position=pos
+        e.button_index=MOUSE_BUTTON_LEFT
+        e.pressed=on
+        e.button_mask=MOUSE_BUTTON_MASK_LEFT if on else 0
+        get_viewport().push_input(e,true)
+
+func shortcut(button,unicode=0):
+    for on in [true,false]:
+        var e=InputEventKey.new()
+        e.keycode=button
+        e.physical_keycode=button
+        if on:e.unicode=unicode
+        e.pressed=on
+        Input.parse_input_event(e)
+        await steps(2)
+
+func key(id,t=.075):
+    Input.action_press(id)
+    await delay(t)
+    Input.action_release(id)
+    await steps(2)
+
+func smoke():
+    print("QA SMOKE")
+    check(game.crowd.size()==34,"34 NPC")
+    check(game.city.can_route(),"navigation ready")
+    await snap("menu")
+    await hit("play")
+    check(ui.page=="lobby","play opens lobby")
+    await snap("lobby")
+    if "--pages" in args:
+        ui.edit.nick.text="Кря-Кря"
+        await hit("invite")
+        await snap("invite")
+        ui.edit.port.text=str(port)
+        await hit("create")
+        await snap("created")
+        check(net.hosting(),"created local room")
+        check(net.members[1]=="Кря-Кря","nickname")
+        await hit("back")
+        await snap("roster")
+        await hit("cancel_room")
+        await hit("join")
+        await snap("join")
+        await hit("back")
+        await hit("general")
+        await snap("settings")
+        await hit("lang+")
+        await hit("controls")
+        await snap("controls")
+        await hit("rebind_north")
+        var press=InputEventKey.new()
+        press.physical_keycode=KEY_S
+        press.keycode=KEY_S
+        press.pressed=true
+        game._input(press)
+        check(Prefs.cfg.bindings.get("south")==KEY_W,"rebind swap")
+        await hit("defaults")
+        await hit("general")
+        await hit("lang-")
+        await hit("back")
+        check(ui.page=="lobby","settings to lobby")
+    if "--night" in args:net.apply_time(23,false,0)
+    await hit("start")
+    await delay(.58)
+    check(not game.menu_mode and net.live,"new round")
+    var p=game.player
+    print("QA world ",p.position,"  rpm ",Engine.get_frames_per_second())
+    await snap("town")
+    if "--pages" in args:
+        game.pause()
+        await steps(4)
+        await snap("pause")
+        await hit("map")
+        await snap("map")
+        await hit("back")
+        await hit("store")
+        await snap("store")
+        Prefs.cfg.wallet=1
+        await hit("buy_0")
+        check(Prefs.cfg.perks[0]==1 and Prefs.cfg.wallet==0,"upgrade")
+        await hit("back")
+        await hit("resume")
+        # The click closing a panel is intentionally guarded from firing.
+        check(p.press_cd>0. or not game.paused,"pause click guard")
+        await delay(.34)
+    await key("blast")
+    check(p.gun.ammo==5,"ammo after fire")
+    await delay(.79)
+    await key("reload")
+    await delay(.5)
+    check(p.gun.ammo==6,"reload")
+    await key("swap")
+    await delay(.36)
+    await snap("fists")
+    check(p.bare and not p.gun.visible and p.hands.visible,"fists")
+    var last=game.pop_effects
+    await key("blast",.19)
+    await delay(.22)
+    check(game.pop_effects>last,"punch")
+    await key("swap")
+    await delay(.4)
+    var pos=p.position
+    Input.action_press("sprint")
+    Input.action_press("north")
+    await delay(.28)
+    check(p.position.distance_to(pos)>.5 and p.dispersion>.4 and p.stamina<99.,"sprint")
+    Input.action_press("jump")
+    await delay(.17)
+    check(p.jumping and p.dispersion>1.3,"jump dispersion")
+    Input.action_release("jump")
+    Input.action_release("north")
+    Input.action_release("sprint")
+    var target=game.crowd[1]
+    var before=game.xp
+    var v=target.position+Vector3.UP-p.cam.global_position
+    game.player_shot(p.cam.global_position,v.normalized(),true)
+    print("QA air ",p.jumping," xp change ",game.xp-before," npc ",target.rig.flail)
+    check(game.xp>before and game.xp_air and game.xp_last%3==0,"air XP")
+    await delay(.72)
+    game.ping_here()
+    if "--drive" in args:
+        var car=game.city.cars[0]
+        p.position=car.exit_pos()
+        p.velocity=Vector3.ZERO
+        await steps(4)
+        net.request(game.USE,car.mark)
+        check(game.drive_id==0 and car.driver==net.me,"take wheel")
+        await delay(.42)
+        await snap("drive")
+        Input.action_press("north")
+        await key("blast",.14)
+        await delay(.38)
+        Input.action_release("north")
+        check(car.position.distance_to(car.initial.origin)>.38 and p.gun.ammo==5,"drive and fire")
+        await key("camera")
+        await key("horn")
+        await delay(.24)
+        await snap("hood")
+        await key("interact")
+        check(game.drive_id<0 and p.gun.get_parent()==p.cam and p.live,"exit seat")
+        print("QA car ",car.position," player ",p.position)
+    game.rescue()
+    await delay(.2)
+    game.back()
+    await steps(4)
+    check(game.menu_mode and ui.page=="title","back to menu")
+
+func tone():
+    var raw=PackedVector2Array()
+    for i in net.voice.period:raw.append(Vector2.ONE*.11*sin(i*.14))
+    var compressed=net.voice.compress(raw)
+    var expanded=net.voice.expand(compressed)
+    check(expanded.size()==640 and absf(expanded[3].x)>.02,"voice codec")
+    return compressed
+
+func pair():
+    local_host="--host-test" in args
+    print("QA net test ",("host" if local_host else "guest"))
+    path="user://room_%d.code"%port
+    Prefs.cfg.port=port
+    await hit("play")
+    ui.edit.nick.text="Маргарин" if local_host else "Плюшка"
+    if local_host:
+        net.apply_time(16.,false,0)
+        await hit("invite")
+        ui.edit.port.text=str(port)
+        await hit("create")
+        check(net.hosting(),"host bind")
+        if not net.hosting():return
+        var f=FileAccess.open(path,FileAccess.WRITE)
+        f.store_line(net.local_code())
+        f.close()
+        await hit("back")
+        check(await wait_for(func():return net.members.size()==2,21000),"guest joined")
+        if net.members.size()!=2:return
+        peer_id=net.members.keys()[1]
+    else:
+        await hit("join")
+        check(await wait_for(func():return FileAccess.file_exists(path),21000),"invite available")
+        if not FileAccess.file_exists(path):return
+        ui.edit.join.text=FileAccess.get_file_as_string(path).strip_edges()
+        await hit("connect")
+        check(await wait_for(func():return net.mode==net.CLIENT,14000),"room accepted")
+        if net.mode!=net.CLIENT:return
+        peer_id=1
+    print("QA joined ",net.members," hour=",net.room_hour)
+    if not local_host:ui.click("blood")
+    check(net.members[peer_id]==("Плюшка" if local_host else "Маргарин"),"peer nick")
+    check(int(net.room_hour)==16,"synced lobby time")
+    var packet=tone()
+    for i in 6:
+        net.broadcast_voice(i+1,packet)
+        await delay(.047)
+    check(await wait_for(func():return net.voice.incoming>=2,4400),"voice exchange")
+    check(not net.voice.talking,"test mic off")
+    await snap("netroom")
+    if local_host:
+        await delay(.42)
+        await hit("start")
+    else:check(await wait_for(func():return net.live),"received launch")
+    if not net.live:return
+    check(await wait_for(func():return game.units.has(peer_id) and game.units[peer_id].ready),"peer transform")
+    print("QA round host=",local_host," peers=",game.units.size()," voice=",net.voice.incoming," events=",game.net_events)
+    if local_host:
+        game.team_pin(Vector2(51.,-87.))
+        check(game.team_time>0. and game.team_point.z== -87.,"host map pin")
+    else:
+        check(await wait_for(func():return game.team_time>0.,3000),"shared map pin")
+        check(game.team_point.x==51. and game.team_label=="Маргарин","map label and position")
+    await snap("netspawn")
+    var ride=game.city.cars[0]
+    var p=game.player
+    if local_host:
+        await delay(.32)
+        game.bonk(2,Vector3.RIGHT)
+        check(game.fx.splashes.emitted>0,"host blood effects on")
+        p.position=ride.exit_pos()
+        p.velocity=Vector3.ZERO
+        net.request(game.USE,ride.mark)
+        check(game.drive_id==0 and not game.passenger and ride.driver==1,"host drives")
+        var dest=ride.global_transform*Vector3(1.95,.1,.0)
+        game.relocate(peer_id,dest,ride.rotation.y)
+        var old=game.pose_data()
+        old[12]=game.units[peer_id].revision-1
+        old[0]=101.
+        game.receive_pose(peer_id,old,true)
+        check(game.units[peer_id].pos.is_equal_approx(dest),"late pose ignored")
+        check(await wait_for(func():return ride.passenger==peer_id,6200),"passenger joined")
+        if ride.passenger!=peer_id:return
+    else:
+        check(await wait_for(func():return ride.driver==1 and p.position.distance_to(ride.position)<3.15),"guest near car")
+        check(game.crowd[2].rig.flail and game.fx.splashes.emitted==0,"guest independently disabled blood")
+        await delay(.36)
+        net.request(game.USE,ride.mark)
+        check(await wait_for(func():return game.drive_id==0 and game.passenger,3200),"guest seated")
+    print("QA seats ",ride.driver," ",ride.passenger," passenger=",game.passenger," driving=",game.drive_id)
+    if game.drive_id<0:return
+    await delay(.38)
+    await snap("netcar")
+    if local_host:Input.action_press("north")
+    await key("blast",.15)
+    await key("horn")
+    check(await wait_for(func():return game.pop_effects>=2,2600),"both shots replicate")
+    check(await wait_for(func():return ride.position.distance_to(ride.initial.origin)>1.1,2200),"car movement")
+    Input.action_release("north")
+    print("QA shared drive shots=",game.pop_effects," distance=",ride.position.distance_to(ride.initial.origin))
+    if local_host:
+        await delay(.42)
+        net.request(game.EXIT_CAR)
+        check(ride.driver==peer_id and ride.passenger==0,"host sees promotion")
+        check(await wait_for(func():return ride.driver==0,6500),"guest got out")
+        check(await wait_for(func():return game.units.has(peer_id) and game.units[peer_id].empty,3200),"holster pose")
+        for i in game.city.interactions.size():
+            var row=game.city.interactions[i]
+            if row[0]=="duck":
+                p.position=row[1]-Vector3.UP*.43
+                net.request(game.USE,i)
+                break
+        check(game.ducks==1,"host collect")
+        await delay(1.24)
+        game.back()
+        await delay(.24)
+    else:
+        check(await wait_for(func():return game.drive_id==0 and not game.passenger and ride.driver==net.me,6000),"guest promoted")
+        await key("south",.52)
+        await key("interact")
+        check(await wait_for(func():return game.drive_id<0,3000),"guest leaves car")
+        await key("swap")
+        check(p.bare,"guest fists")
+        check(await wait_for(func():return game.ducks==1,4100),"shared treasure")
+        check(game.net_events>10,"received state stream")
+        print("QA received ",game.net_events," score host=",game.units[1].score," ducks=",game.ducks)
+        check(await wait_for(func():return ui.page=="lobby",5500),"host lobby reset")
+    check(game.menu_mode and not net.live and net.members.size()==2,"back in lobby")
+    if local_host:
+        net.apply_time(21.,true,1)
+        await delay(.58)
+        await hit("start")
+        check(await wait_for(func():return net.active.size()==1,5200),"second game handshake")
+        await delay(.53)
+        game.time_left=.33
+    else:
+        check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
+        check(absf(game.env.hour-21.)<.47,"night selected")
+    check(game.ducks==0 and game.drive_id<0,"clean restart")
+    check(await wait_for(func():return game.finished and ui.page=="result",5500),"round over")
+    await snap("netresult")
+    if local_host:
+        await delay(.58)
+        game.back()
+        check(await wait_for(func():return net.members.size()==1,6000),"guest leaves room")
+    else:
+        check(await wait_for(func():return game.menu_mode),"second return")
+        await delay(.21)
+        await hit("back")
+        check(ui.page=="title","leave room")
+    await delay(.3)
+    print("QA pair done")
+
+func rejoin():
+    local_host="--host-test" in args
+    print("QA late join ",("host" if local_host else "guest"))
+    Prefs.cfg.port=port
+    path="user://late_%d.code"%port
+    var code=""
+    var ride=game.city.cars[0]
+    var p=game.player
+    var prop=game.city.props.back()
+    var pane=game.city.panes[0][0]
+    var marker_id=0
+    for i in game.city.interactions.size():
+        if game.city.interactions[i][0]=="duck":
+            marker_id=i
+            break
+    var row=game.city.interactions[marker_id]
+    var start=ride.initial.origin
+    await hit("play")
+    if local_host:
+        ui.edit.nick.text="Капитан"
+        await hit("invite")
+        ui.edit.port.text=str(port)
+        await hit("create")
+        net.enable_beacon()
+        check(net.hosting() and net.beacon!=null,"discovery bind")
+        if not net.hosting():return
+        code=net.local_code()
+        await hit("back")
+        net.apply_time(19.,true,0)
+        await hit("start")
+        p.position=row[1]-Vector3.UP*.43
+        net.request(game.USE,marker_id)
+        game.smash(0,pane.position,Vector3.FORWARD)
+        game.bonk(0,Vector3.BACK)
+        p.position=ride.exit_pos()
+        net.request(game.USE,ride.mark)
+        await delay(.26)
+        await key("north",.54)
+        await key("jump",.4)
+        check(game.ducks==1 and game.drive_id==0 and ride.position.distance_to(start)>.7,"seed live state")
+        var f=FileAccess.open(path,FileAccess.WRITE)
+        f.store_line(code)
+        f.close()
+        check(await wait_for(func():return net.active.size()==1,21000),"guest joined live room")
+        if net.active.is_empty():return
+        peer_id=net.peers()[0]
+        check(await wait_for(func():return game.units[peer_id].ready),"first guest motion")
+        check(await wait_for(func():return net.members[peer_id]=="Кот в кепке",9000),"live nickname")
+        var dest=ride.exit_pos()
+        game.relocate(peer_id,dest,ride.rotation.y)
+        check(await wait_for(func():return ride.passenger==peer_id,5300),"late passenger")
+        net.request(game.EXIT_CAR)
+        check(await wait_for(func():return net.active.size()==0,4200),"driver disconnect")
+        check(ride.driver==0 and ride.passenger==0,"clear seats on leave")
+        check(await wait_for(func():return net.active.size()==1,8200),"same room reconnect")
+        if net.active.is_empty():return
+        peer_id=net.peers()[0]
+        check(await wait_for(func():return game.units[peer_id].ready),"second motion")
+        await delay(.47)
+        check(game.units[peer_id].xp==0,"fresh player after rejoin")
+        prop.position=game.units[peer_id].pos+Vector3(0,1.4,-1.62)
+        prop.linear_velocity=Vector3.ZERO
+        prop.angular_velocity=Vector3.ZERO
+        prop.sleeping=false
+        game.net_dirty[prop.idx]=22
+        check(await wait_for(func():return prop.held_by==peer_id,7100),"replicated pickup")
+        await delay(.52)
+        print("QA host holding ",prop.held_by,"  late transfer dropped after close")
+        game.back()
+        await delay(.4)
+        net.close()
+        check(not net.connected_room() and net.beacon==null,"disconnect and release port")
+        await delay(.32)
+    else:
+        ui.edit.nick.text="Уточка"
+        await hit("join")
+        check(await wait_for(func():return FileAccess.file_exists(path),23000),"room ready")
+        if not FileAccess.file_exists(path):return
+        code=FileAccess.get_file_as_string(path).strip_edges()
+        net.browse()
+        check(await wait_for(func():return net.rooms.size()>0,3800),"LAN unicast discovery")
+        if net.rooms.size()>0:
+            var r=net.rooms[0]
+            print("QA LAN result name=",r[1]," count=",r[2]," live=",r[3])
+            check(r[0]==code and r[1]=="Капитан" and r[2]==1 and r[3],"correct room details")
+            await hit("room_0")
+        else:
+            ui.edit.join.text=code
+            await hit("connect")
+        check(await wait_for(func():return net.live,5500),"late launch")
+        if not net.live:return
+        check(await wait_for(func():return game.ducks==1 and ride.driver==1,2600),"late baseline")
+        check(game.city.panes[0][2]>0.,"broken pane baseline")
+        check(game.units[1].score>0 and game.units[1].xp>0,"score baseline")
+        check(Prefs.cfg.wallet==0,"no payout for prior duck")
+        check(await wait_for(func():return ride.position.distance_to(start)>.8,3500),"moving car baseline")
+        print("QA late state ducks=",game.ducks," points=",game.units[1].score," car_delta=",ride.position.distance_to(start))
+        net.rename_local("Кот в кепке")
+        check(await wait_for(func():return game.player.position.distance_to(ride.position)<3.6),"guest near moving car")
+        await delay(.27)
+        net.request(game.USE,ride.mark)
+        check(await wait_for(func():return game.drive_id==0 and ride.driver==net.me,4100),"guest takes over")
+        await key("south",.28)
+        game.back()
+        check(game.menu_mode and net.mode==net.OFF and game.drive_id<0,"leave while driving")
+        await delay(.65)
+        await hit("play")
+        await hit("join")
+        ui.edit.join.text=code
+        await hit("connect")
+        check(await wait_for(func():return net.live and game.ducks==1,6700),"rejoin state")
+        check(await wait_for(func():return p.position.distance_to(prop.position)<3.,4500),"see prop")
+        net.request(game.GRAB,prop.idx)
+        check(await wait_for(func():return game.held_id==prop.idx,2600),"guest grabs")
+        print("QA guest held ",game.held_id," events ",game.net_events)
+        check(await wait_for(func():return net.mode==net.OFF and ui.page=="join",6500),"host connection loss")
+        check(game.held_id==-1 and not net.live,"clear prop on disconnect")
+    print("QA late join complete")
+
+func place(at,angle=0.):
+    var p=game.player
+    p.position=at
+    p.rotation=Vector3(0,angle,0)
+    p.pitch=0.
+    p.cam.rotation=Vector3.ZERO
+    p.velocity=Vector3.ZERO
+    p.throw_cd=0.
+    p.press_cd=0.
+    p.queue_jump=0.
+    p.jumping=false
+    p.flying=0.
+    p.impact=0.
+    game.last_pad=0.
+
+func look_at_point(at):
+    var p=game.player
+    var dir=(at-p.cam.global_position).normalized()
+    p.rotation.y=atan2(-dir.x,-dir.z)
+    p.pitch=asin(dir.y)
+    p.cam.rotation=Vector3(p.pitch,0,0)
+
+func physics(n):
+    for i in n:await get_tree().physics_frame
+
+func approach(row,ground):
+    var p=game.player
+    var space=game.get_world_3d().direct_space_state
+    var q=PhysicsShapeQueryParameters3D.new()
+    q.collision_mask=67
+    q.shape=p.shape.shape
+    for radius in [1.32,.93,1.71,.62,2.1]:
+        for i in range(12):
+            var feet=Vector3(row[1].x,ground+.093,row[1].z)+Vector3.BACK.rotated(Vector3.UP,i*TAU/12.)*radius
+            q.transform=Transform3D(Basis.IDENTITY,feet+Vector3.UP*.94)
+            if not space.intersect_shape(q,1).is_empty():continue
+            var support=PhysicsRayQueryParameters3D.create(feet+Vector3.UP*.14,feet-Vector3.UP*.45,65)
+            if space.intersect_ray(support).is_empty():continue
+            var query=PhysicsRayQueryParameters3D.create(feet+Vector3.UP*1.65,row[1],65)
+            if space.intersect_ray(query):continue
+            place(feet)
+            look_at_point(row[1])
+            game.context()
+            if game.target==game.city.interactions.find(row):return true
+    return false
+
+func world():
+    game.play()
+    var p=game.player
+    await physics(40)
+    print("QA course ramps ",game.city.ramp_tests.size()," interactions ",game.city.interactions.size())
+    var angry=game.crowd.filter(func(n):return n.state==4)
+    check(angry.size()>=2,"nearby reaction")
+    var walker=game.crowd[0]
+    var was=walker.position
+    await physics(24)
+    check(walker.position.distance_to(was)>.16,"NPC running")
+    game.bonk(walker.idx,Vector3.LEFT)
+    check(walker.rig.flail and walker.rig.bones.size()==11,"physics ragdoll")
+    await physics(38)
+    check(walker.rig.hip_world().distance_to(was)>.86,"ragdoll motion")
+    await physics(218)
+    check(walker.recoveries>=1 and not walker.rig.flail and not walker.get_node("Capsule").disabled,"recover after bonk")
+    await key("duck",.22)
+    check(p.crouch>.25,"crouch")
+    await physics(15)
+    await key("inspect")
+    check(p.gun.inspect,"inspect")
+    await key("aim",.28)
+    await physics(125)
+    Input.action_press("aim")
+    await physics(24)
+    check(p.gun.aim>.75 and p.cam.fov<Prefs.cfg.fov-7,"aim")
+    Input.action_release("aim")
+    await physics(18)
+    var failure=[]
+    var index=0
+    for ramp in game.city.ramp_tests:
+        var a=ramp[0]
+        var b=ramp[1]
+        place(a,ramp[2])
+        await physics(9)
+        Input.action_press("north")
+        var best=p.position.y
+        var closest=100.
+        for n in 132:
+            await get_tree().physics_frame
+            best=maxf(best,p.position.y)
+            closest=minf(closest,b.distance_to(p.position))
+            if closest<.29:break
+        Input.action_release("north")
+        if best<b.y-.31 or closest>.52:
+            print("QA ramp ",index," from ",a," to ",b," pos ",p.position," best ",best," gap ",closest)
+            failure.append(index)
+        await physics(4)
+        index+=1
+    check(failure.is_empty(),"stairs "+str(failure))
+    for x in [-2.,-54.]:
+        var front=-41.5 if x==-2. else -4.8
+        place(Vector3(x,.13,front+3.))
+        await physics(12)
+        await key("north",.84)
+        check(p.position.z<front-1.11,"enter store "+str(x))
+    place(Vector3(-55.,.15,-47.6))
+    await key("north",3.17)
+    check(p.position.z< -64.,"walk through building arch")
+    var pad=game.city.bounce_pads[0]
+    place(pad+Vector3.UP*.35)
+    await physics(26)
+    check(p.position.y>3. and p.jumping,"trampoline")
+    var pick=[]
+    for row in game.city.interactions:
+        if row[0]!="duck":continue
+        var i=row[4]
+        var near=approach(row,row[1].y-.32)
+        if near:
+            await physics(5)
+            look_at_point(row[1])
+            await key("interact")
+        if not game.city.treasures[i][2]:
+            pick.append(i)
+            print("QA duck missed ",i," at ",row[1]," player ",p.position," target ",game.target," reachable=",near)
+    check(pick.is_empty(),"collect all "+str(pick))
+    check(game.ducks==game.city.treasures.size() and Prefs.cfg.wallet==13,"wallet")
+    print("QA checked ",index," ramps, ducks ",game.ducks," wallet ",Prefs.cfg.wallet)
+    for k in ["bench","soda","radio","entry","duck_boss"]:
+        var used=false
+        for row in game.city.interactions:
+            if row[0]!=k:continue
+            if not approach(row,.638 if k=="radio" else .025):continue
+            await physics(4)
+            look_at_point(row[1])
+            await key("interact")
+            used=true
+            if k=="bench":
+                check(game.sitting>=0 and p.disabled,"sit")
+                await physics(19)
+                await key("interact")
+                check(game.sitting<0 and not p.disabled,"stand")
+            if k=="soda":check(p.boost>10.,"soda speed")
+            if k=="radio":check(game.music_time>12.,"music trigger")
+            if k=="duck_boss":check(p.velocity.y>3.,"duck bounce")
+            break
+        check(used,"approach "+k)
+    var ball=game.city.props.filter(func(b):return b.kind=="ball")[0]
+    ball.reset()
+    place(ball.position+Vector3(0,-.099,1.75))
+    await physics(13)
+    look_at_point(ball.position)
+    await physics(4)
+    print("QA pick ball ",ball.idx," at ",ball.position," from ",p.position," prop ",game.prop_id," held ",game.held_id," prompt ",game.prompt," cd ",p.throw_cd)
+    await key("interact")
+    print("QA hold ",game.held_id," holder ",ball.held_by," vel ",ball.linear_velocity)
+    check(game.held_id==ball.idx and ball.held_by==net.me,"ball pickup")
+    await physics(24)
+    await key("blast")
+    check(game.held_id<0 and ball.linear_velocity.length()>2.2,"prop throw")
+    var before=game.points
+    var goal=game.city.centers[0]
+    ball.position=goal+Vector3(0,1.02,17.)
+    ball.toss(Vector3.BACK,9.,net.me)
+    await physics(26)
+    check(game.points>before,"score goal")
+    var pane=game.city.panes[0][0]
+    place(pane.position+Vector3(0,-1.79,4.6))
+    await physics(10)
+    look_at_point(pane.position)
+    await key("blast")
+    check(game.city.panes[0][2]>0.,"break pane")
+    game.city.panes[0][2]=.12
+    await physics(16)
+    check(game.city.panes[0][0].visible,"pane recovery")
+    print("QA world finished score=",game.points," xp=",game.xp," fps=",Engine.get_frames_per_second())
+
+func gallery():
+    await snap("cover")
+    game.play()
+    await physics(31)
+    var p=game.player
+    var stops=[
+        ["plaza",Vector3(-1.16,.11,11.76),Vector3(-1.29,1.75,-.37),14.],
+        ["market",Vector3(-2,.15,-35),Vector3(-2,2.78,-43),11.],
+        ["inside",Vector3(0,.15,-43),Vector3(-5,1.23,-48),13.],
+        ["roof",Vector3(-52,16.33,-53),Vector3(-2,3,-2),17.],
+        ["playground",Vector3(50,.14,18.3),Vector3(55,1.5,9),16.],
+        ["construction",Vector3(59,.14,-36),Vector3(57,5.6,-53),17.3],
+        ["stadium",Vector3(-56,.15,69),Vector3(-56,1.15,41),12.],
+        ["park",Vector3(.1,.12,38.),Vector3(1.,1.4,55.8),8.],
+        ["garages",Vector3(59,.14,54.),Vector3(50,1.46,42),18.3],
+        ["night",Vector3(-1.16,.11,11.76),Vector3(-1.29,1.75,-.37),23.],
+        ["sunrise",Vector3(-1.16,.11,11.76),Vector3(-1.29,1.75,-.37),6.1]
+    ]
+    for frame in stops:
+        place(frame[1])
+        game.env.set_time(frame[3],false)
+        game.env.relocate()
+        await physics(10)
+        look_at_point(frame[2])
+        await physics(7)
+        print("QA view ",frame[0]," pos ",p.position," draws ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)," FPS ",Engine.get_frames_per_second())
+        await snap(frame[0])
+    game.back()
+
+func effects():
+    await snap("cover")
+    await hit("general")
+    await snap("settings")
+    await hit("back")
+    await hit("play")
+    await hit("start")
+    var paint=game.fx.splashes
+    var p=game.player
+    var target=game.crowd[0]
+    await physics(26)
+    target.position=p.position+Vector3(.0,0,-3.04)
+    target.velocity=Vector3.ZERO
+    target.rotation.y=PI
+    look_at_point(target.position+Vector3.UP*1.12)
+    await physics(3)
+    Input.action_press("blast")
+    await physics(7)
+    Input.action_release("blast")
+    await snap("impact")
+    check(paint.drops.size()>0 and target.rig.flail,"droplets on actual hit")
+    await physics(29)
+    look_at_point(target.position+Vector3.UP*.12)
+    await snap("trail")
+    await physics(85)
+    await snap("settle")
+    print("QA splashes events ",paint.emitted," marks ",paint.active_count," drops ",paint.drops.size())
+    check(paint.active_count>=1 and paint.drops.is_empty(),"ground mark and droplet cleanup")
+    game.pause()
+    await hit("general")
+    await hit("blood")
+    check(not Prefs.cfg.blood and paint.active_count==0 and paint.tracks.is_empty(),"instant disable")
+    await hit("back")
+    await hit("resume")
+    var before=paint.emitted
+    game.bonk(1,Vector3.LEFT)
+    check(paint.emitted==before and paint.drops.is_empty(),"confetti only")
+    await snap("off")
+    ui.click("blood")
+    paint.impact(Vector3(-2,1.56,-39.2),Vector3.FORWARD,null)
+    await physics(26)
+    print("QA projection count ",paint.active_count)
+    check(paint.active_count>0,"mark reenabled")
+    if DisplayServer.get_name()=="headless":
+        for i in 62:paint.impact(Vector3(0,1.21,6),Vector3.LEFT,null)
+        await physics(22)
+        check(paint.marks.size()<=paint.MAX_MARKS and paint.drops.size()<=paint.LIMIT,"bounded pool")
+        for i in range(248):paint._physics_process(.1)
+        check(paint.active_count==0 and paint.drops.is_empty(),"all marks expired")
+    game.back()
+    check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
+
+func inputs():
+    if DisplayServer.get_name()=="headless":
+        check(false,"inputs need visible rendering")
+        return
+    print("QA viewport ",get_viewport().get_visible_rect()," control ",ui.size)
+    await hit("play")
+    check(ui.page=="lobby","play via GUI")
+    if ui.page!="lobby":return
+    click_at(ui.edit.nick.get_rect().get_center())
+    await steps(3)
+    check(ui.edit.nick.has_focus(),"nickname keyboard focus")
+    ui.edit.nick.select_all()
+    for ch in "Кеша":
+        await shortcut(KEY_K,ch.unicode_at(0))
+    print("QA nickname ",ui.edit.nick.text)
+    await shortcut(KEY_ENTER)
+    check(ui.page=="lobby" and Prefs.cfg.nickname=="Кеша" and not ui.focused(),"submit nick without starting")
+    var where=ui.slides.get("hour",[])
+    if not where.is_empty():
+        var top=0
+        for r in ui.bounds:
+            if r[1]=="hour":top=r[0].get_center().y
+        click_at(Vector2(where[0]+where[1]*.825,top))
+        check(int(net.room_hour)==19,"hour slider")
+    else:check(false,"hour not rendered")
+    await hit("kind+")
+    await hit("day_cycle")
+    check(net.room_mode==1 and net.room_cycle,"mode and day cycle")
+    await hit("general")
+    await hit("quality+")
+    await hit("resolution+")
+    await hit("captions")
+    await hit("hints")
+    await hit("voice_chat")
+    await hit("blood")
+    await hit("device+")
+    await hit("fps")
+    await hit("vsync")
+    check(Prefs.cfg.quality==3 and Prefs.cfg.resolution==2 and not Prefs.cfg.vsync and Prefs.cfg.fps,"quality display settings")
+    check(not Prefs.cfg.blood and not Prefs.cfg.voice_chat and not Prefs.cfg.hints and not Prefs.cfg.captions,"toggles")
+    await hit("controls")
+    await hit("rebind_swap")
+    await shortcut(KEY_Z)
+    check(Prefs.cfg.bindings.get("swap")==KEY_Z,"input assignment")
+    await hit("back")
+    await shortcut(KEY_ESCAPE)
+    check(ui.page=="title","lobby escapes")
+    await hit("play")
+    await hit("join")
+    await hit("connect")
+    check(ui.page=="join" and not net.joining() and ui.banner!="","empty code rejected")
+    await hit("back")
+    await hit("start")
+    await delay(.41)
+    check(ui.page=="game" and game.round_mode==1 and int(game.env.hour)==19,"mouse starts game")
+    await shortcut(KEY_Z)
+    check(game.player.bare,"rebound swap works")
+    await shortcut(KEY_1)
+    check(not game.player.bare,"select popper")
+    await shortcut(KEY_B)
+    check(ui.page=="store" and get_tree().paused,"keyboard shop")
+    Prefs.cfg.wallet=6
+    for i in 3:await hit("buy_1")
+    check(Prefs.cfg.wallet==0 and Prefs.cfg.perks[1]==3,"three tiers with escalating costs")
+    await shortcut(KEY_B)
+    check(not game.paused and not get_tree().paused,"resume shop")
+    await shortcut(KEY_M)
+    check(ui.page=="map","keyboard map")
+    click_at(ui.size*.5+Vector2(-20,-131))
+    await steps(3)
+    check(game.team_time>0. and absf(game.team_point.x-70.43)<.4,"map pin from viewport")
+    await snap("map")
+    await shortcut(KEY_M)
+    await shortcut(KEY_Q)
+    check(game.guidance>0. and game.marker_at!=null,"personal hint")
+    await snap("pinned")
+    await shortcut(KEY_ESCAPE)
+    check(game.paused and ui.page=="pause","pause by key")
+    await hit("general")
+    await hit("controls")
+    await hit("defaults")
+    await shortcut(KEY_ESCAPE)
+    await hit("leave")
+    check(ui.page=="title" and not net.live,"leave via pause")
+    await hit("exit")
+    check(ui.ask_exit,"quit confirmation")
+    await hit("stay")
+    print("QA UI finished page=",ui.page," tag=",Prefs.cfg.nickname)

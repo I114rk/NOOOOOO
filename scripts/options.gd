@@ -1,0 +1,156 @@
+extends Node
+
+const QUALITY = ["Низкая", "Средняя", "Высокая", "Ультра"]
+const SIZES = [Vector2i(1024,576),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
+const MAPS = ["Переполох"]
+const BINDINGS = {
+    "north":KEY_W,"south":KEY_S,"west":KEY_A,"east":KEY_D,
+    "sprint":KEY_SHIFT,"jump":KEY_SPACE,"duck":KEY_CTRL,"blast":-1,"aim":-2,
+    "reload":KEY_R,"interact":KEY_E,"inspect":KEY_F,"swap":KEY_X,"voice":KEY_V,
+    "horn":KEY_H,"camera":KEY_C,"store":KEY_B,"atlas":KEY_M,
+    "scores":KEY_TAB,"ping":KEY_Q,"respawn":KEY_T
+}
+const MODES = ["Прогулка","Три минуты"]
+var cfg = {
+    "quality": 2, "resolution": 1, "full": false, "vsync": true,
+    "volume": 78, "music": 35, "voices": 92, "sens": 45, "fov": 76,
+    "fps": false, "bob": 70, "captions": true, "invert": false,
+    "map":0, "mode":0, "hour":14, "day_cycle":false, "nickname":"Пельмень", "port":27842,
+    "wallet":0, "total_xp":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
+    "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
+    "records":[0,0], "tour":[0,0], "hints":true, "blood":true
+}
+var is_test := false
+var display_live := false
+signal changed
+
+func _ready():
+    process_mode = Node.PROCESS_MODE_ALWAYS
+    is_test = OS.get_cmdline_user_args().has("--qa")
+    var c = ConfigFile.new()
+    if not is_test and c.load("user://settings.cfg")==OK:
+        for key in cfg:
+            var val = c.get_value("game",key,cfg[key])
+            if typeof(val) == typeof(cfg[key]):
+                cfg[key]=val
+    for key in ["resolution","quality","volume","music","voices","sens","fov","bob","port","mode","map"]:
+        cfg[key]=clampi(cfg[key],0,65535)
+    cfg.resolution=clampi(cfg.resolution,0,SIZES.size()-1)
+    cfg.quality=clampi(cfg.quality,0,3)
+    cfg.map=0
+    cfg.hour=clampi(int(cfg.hour),0,23)
+    cfg.mode=clampi(cfg.mode,0,1)
+    cfg.port=clampi(cfg.port,1024,65535)
+    cfg.fov=clampi(cfg.fov,58,102)
+    cfg.sens=clampi(cfg.sens,3,100)
+    if cfg.perks.size()!=4:cfg.perks=[0,0,0,0]
+    for i in 4:cfg.perks[i]=clampi(int(cfg.perks[i]),0,3)
+    for k in ["records","tour"]:
+        if cfg[k].size()!=2: cfg[k]=[0,0]
+    for k in ["volume","music","voices","bob"]:
+        cfg[k]=clampi(cfg[k],0,100)
+    cfg.receive=clampi(cfg.receive,0,100)
+    cfg.gain=clampi(cfg.gain,15,200)
+    if not cfg.locale in ["ru","en"]:cfg.locale="ru"
+    for act in BINDINGS:
+        assign(act,int(cfg.bindings.get(act,BINDINGS[act])))
+    assign("pause_game",KEY_ESCAPE)
+    assign("use_gun",KEY_1)
+    assign("use_fist",KEY_2)
+    display_live=DisplayServer.get_name()!="headless" and not is_test
+    apply_screen(false)
+
+func assign(id,key):
+    if not InputMap.has_action(id):InputMap.add_action(id)
+    InputMap.action_erase_events(id)
+    var ev
+    if key<0:
+        ev=InputEventMouseButton.new()
+        ev.button_index=-key
+    else:
+        ev=InputEventKey.new()
+        ev.physical_keycode=key
+    InputMap.action_add_event(id,ev)
+
+func remap(id,key):
+    if not BINDINGS.has(id) or key in [0,KEY_ESCAPE,KEY_1,KEY_2,KEY_F3,KEY_F11]:return false
+    var before=cfg.bindings.get(id,BINDINGS[id])
+    for a in BINDINGS:
+        if a!=id and cfg.bindings.get(a,BINDINGS[a])==key:
+            cfg.bindings[a]=before
+            assign(a,before)
+    cfg.bindings[id]=key
+    assign(id,key)
+    save()
+    return true
+
+func defaults():
+    cfg.bindings.clear()
+    for k in BINDINGS:assign(k,BINDINGS[k])
+    save()
+
+func loc(ru,en):
+    return en if cfg.locale=="en" else ru
+
+func keyname(id):
+    var key=cfg.bindings.get(id,BINDINGS.get(id,KEY_ESCAPE))
+    var names={-1:loc("ЛКМ","LMB"),-2:loc("ПКМ","RMB"),-3:loc("СКМ","MMB"),KEY_SPACE:loc("Пробел","Space"),KEY_SHIFT:"Shift",KEY_CTRL:"Ctrl",KEY_TAB:"Tab",KEY_ESCAPE:"Esc"}
+    if names.has(key):return names[key]
+    return "M"+str(-key) if key<0 else OS.get_keycode_string(key)
+
+func save():
+    if is_test:return
+    var c=ConfigFile.new()
+    for key in cfg: c.set_value("game",key,cfg[key])
+    c.save("user://settings.cfg")
+
+func buy(i:int) -> bool:
+    if i<0 or i>3:return false
+    var price=cfg.perks[i]+1
+    if price>3 or cfg.wallet<price:return false
+    cfg.perks[i]+=1
+    cfg.wallet-=price
+    save()
+    return true
+
+func reward(duck_count,xp):
+    cfg.wallet+=duck_count
+    cfg.total_xp+=xp
+    save()
+
+func apply_screen(persist=true):
+    if display_live:
+        var w=get_window()
+        var target:Vector2i=SIZES[cfg.resolution]
+        if cfg.full:
+            w.mode=Window.MODE_FULLSCREEN
+        else:
+            if w.mode!=Window.MODE_WINDOWED:
+                w.mode=Window.MODE_WINDOWED
+            if w.size!=target:
+                w.size=target
+                w.move_to_center()
+        DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if cfg.vsync else DisplayServer.VSYNC_DISABLED)
+    apply_quality()
+    if persist:save()
+
+func apply_quality():
+    var vp=get_viewport()
+    var q:int=cfg.quality
+    vp.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA if q<3 else Viewport.SCREEN_SPACE_AA_DISABLED
+    vp.msaa_3d=Viewport.MSAA_2X if q==3 else Viewport.MSAA_DISABLED
+    var scale3d=[.70,.86,1.,1.][q]
+    if cfg.full and display_live:
+        scale3d*=minf(1.,float(SIZES[cfg.resolution].y)/maxi(1,get_window().size.y))
+    vp.scaling_3d_scale=clampf(scale3d,.35,1.)
+    vp.mesh_lod_threshold=[3.,2.,1.2,.72][q]
+    if DisplayServer.get_name()!="headless":
+        RenderingServer.directional_shadow_atlas_set_size([1024,2048,3072,4096][q],true)
+        RenderingServer.environment_set_ssao_quality([RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,RenderingServer.ENV_SSAO_QUALITY_LOW,RenderingServer.ENV_SSAO_QUALITY_MEDIUM,RenderingServer.ENV_SSAO_QUALITY_HIGH][q],q<3,.52,2,45,95)
+    changed.emit()
+
+func _input(e):
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F11:
+        cfg.full=not cfg.full
+        apply_screen()
+        get_viewport().set_input_as_handled()

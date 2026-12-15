@@ -1,0 +1,4 @@
+Русские реплики написаны и обработаны для «НЕЕЕЕТ!». Для предварительного синтеза использованы русские голоса Denis и Dmitri проекта Piper. Модели и синтезатор во время игры не требуются.
+https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/denis/medium
+https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/dmitri/medium
+Музыка и эффекты синтезированы специально для игры.
