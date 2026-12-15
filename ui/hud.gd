@@ -42,6 +42,14 @@ func render_game():
     var p=game.player
     var gun=p.gun
     var car=game.drive_id>=0
+    if net.pvp and game.units.has(net.me):
+        var me=game.units[net.me]
+        rect(35,169,221,53,BACK,14)
+        text("PvP   %d / %d HP"%[me.hp,me.max_hp],49,203,21,MINT if me.hp>30 else SALMON,HEAD)
+        if me.hp==0:
+            rect(cx-250,cy-45,500,90,BACK,18)
+            center(tr2("Возрождение…","Respawning…"),cx-240,cy+10,480,32,GOLD,HEAD)
+            return
     var bonus=game.combo>1 and game.combo_left>0.
     rect(35,34,205 if bonus else 164,83,BACK,18)
     text(tr2("ОЧКИ","SCORE"),54,64,17,SKY,HEAD)

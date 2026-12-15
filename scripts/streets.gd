@@ -162,8 +162,9 @@ func steps(base,span,width,height,dir=0.,handrail=true):
     item("box",middle,d,RAIL,"plain",Vector3(incline,0,0))
     var wp=pt(middle)
     Art.box_col(block_collider(wp),d,wp,Vector3(incline,heading,0))
-    obstacle(wp,Vector3(width,1,span),heading,.11)
-    ramp_tests.append([pt(Vector3(0,.1,.86)),pt(Vector3(0,height+.1,-span-.35)),heading])
+    if base.y<1.9:obstacle(wp,Vector3(width,1,span),heading,.11)
+    if not building_stairs or ramp_sample:
+        ramp_tests.append([pt(Vector3(0,.1,.86)),pt(Vector3(0,height+.1,-span-.35)),heading])
     if handrail:
         for i in [-1,1]:
             var a=Vector3(i*width*.497,.95,0)
@@ -221,6 +222,41 @@ func roof_items(w,d,h):
     for i in [3.6,4.5,5.]:
         rod(Vector3(-w*.3-1.,h+i,2.),Vector3(-w*.3+1.,h+i,2.),.059,RAIL)
     block(Vector3(w*.47,h+.48,-d*.36),Vector3(1.46,.96,1.41),STONE,true,"panel")
+var building_stairs=false
+var ramp_sample=false
+
+func stairwell(x,h,levels,tint):
+    # Alternate flights on two lanes with a full-width landing at each turn.
+    block(Vector3(x,h*.5,-6.49),Vector3(5.,h,.42),MILK,true,"panel")
+    block(Vector3(x,(h+2.6)*.5,6.49),Vector3(5.,h-2.6,.42),MILK,true,"panel")
+    for side in [-1,1]:
+        block(Vector3(x+side*1.77,1.3,6.49),Vector3(1.46,2.6,.42),tint,true)
+    block(Vector3(x,.015,0),Vector3(5.,.04,12.6),STONE,true)
+    building_stairs=true
+    for i in levels:
+        var s=1 if i%2==0 else -1
+        var rise=3.1 if i<levels-1 else h-i*3.1
+        var y=i*3.1
+        var lane=x-1.19*s
+        steps(Vector3(lane,y,s*3.2),6.4,2.26,rise,0. if s==1 else PI,false)
+        var start=Vector3(x-.085*s,y+.97,3.2*s)
+        var end=start+Vector3(0,rise,-6.4*s)
+        rod(start,end,.083,RAIL)
+        for j in 6:
+            var post=start.lerp(end,j*.2)
+            rod(post,post-Vector3.UP,.055,RAIL)
+        block(Vector3(x,y+rise-.09,-s*4.94),Vector3(5.,.18,3.48),STONE,true)
+        if i==levels-1:
+            block(Vector3(x,h-.09,s*4.94),Vector3(5.,.18,3.48),STONE,true)
+            block(Vector3(x+1.25*s,h-.09,0),Vector3(2.5,.18,6.4),STONE,true)
+        else:
+            var door=Vector3(x,y+rise+1.12,-s*6.24)
+            block(door,Vector3(1.45,2.24,.08),tint)
+            block(door+Vector3(.47,0,.08*s),Vector3(.18,.09,.11),RAIL)
+            words(str(i+2),door+Vector3(0,.42,s*.067),.31,WHITE,0. if s==1 else PI)
+            block(door+Vector3(0,1.45,s*.15),Vector3(.68,.13,.24),WHITE,false,"bulb")
+    building_stairs=false
+
 func flat_house(p,n,levels,angle,tint,idx,roof=false,arch=true):
     place(p,angle)
     var w=n*3.4
@@ -229,20 +265,28 @@ func flat_house(p,n,levels,angle,tint,idx,roof=false,arch=true):
     var wall=choose(["eadabf","e3daca","e9d8c6","d5c7bd","ecd9bd"])
     var gap=4.18
     var portal=3.12
+    var center=(n-3)*1.7
+    var inside=center-2.5
+    var outside=w*.5-center-2.5
+    for side in [-1,1]:
+        ramp_sample=idx==12 and side==-1
+        stairwell(side*center,h,levels,tint)
+        block(Vector3(side*(w-outside)*.5,h*.5,0),Vector3(outside,h,d),wall,true,"panel")
+        block(Vector3(side*(w-outside)*.5,.53,0),Vector3(outside,1.02,d+.18),tint,false,"brick")
     if arch:
         for i in [-1,1]:
-            var x=i*(w+gap)/4.
-            block(Vector3(x,portal*.5,0),Vector3((w-gap)*.5,portal,d),wall,true,"panel")
-            block(Vector3(x,.53,0),Vector3((w-gap)*.5+.06,1.02,d+.18),tint,false,"brick")
+            var x=i*(inside+gap*.5)*.5
+            block(Vector3(x,portal*.5,0),Vector3(inside-gap*.5,portal,d),wall,true,"panel")
+            block(Vector3(x,.53,0),Vector3(inside-gap*.5,1.02,d+.18),tint,false,"brick")
         flat(Vector3.ZERO,gap,d+4.22,"e9d5bd","walk",.034)
         block(Vector3(0,portal-.103,0),Vector3(1.1,.19,1.6),WHITE,false,"bulb")
         env.lamps.append(pt(Vector3(0,2.77,0)))
     else:
-        block(Vector3(0,portal*.5,0),Vector3(w,portal,d),wall,true,"panel")
-        block(Vector3(0,.41,0),Vector3(w+.08,.89,d+.13),tint,false,"brick")
-    block(Vector3(0,(h+portal)*.5,0),Vector3(w,h-portal,d),wall,true,"panel")
-    block(Vector3(0,h-.196,0),Vector3(w+.43,.39,d+.35),DARK)
-    block(Vector3(0,h-.061,0),Vector3(w+.57,.126,d+.51),STONE)
+        block(Vector3(0,portal*.5,0),Vector3(inside*2,portal,d),wall,true,"panel")
+    block(Vector3(0,(h+portal)*.5,0),Vector3(inside*2,h-portal,d),wall,true,"panel")
+    for s in [-1,1]:
+        block(Vector3(0,h-.196,s*6.7),Vector3(w+.43,.39,.35),DARK)
+        block(Vector3(0,h-.061,s*6.7),Vector3(w+.57,.126,.51),STONE)
     for side in [-1,1]:
         var z=side*(d*.5+.057)
         var front=side==1
@@ -308,17 +352,18 @@ func flat_house(p,n,levels,angle,tint,idx,roof=false,arch=true):
     place()
 
 func entry(p,number,tint):
-    block(p+Vector3(0,1.28,.197),Vector3(2.12,2.56,.311),RAIL)
-    block(p+Vector3(0,1.14,.391),Vector3(1.64,2.29,.223),tint)
-    block(p+Vector3(-.05,1.59,.523),Vector3(1.26,.714,.062),BLUE,false,"pane")
-    block(p+Vector3(.57,.98,.563),Vector3(.114,.51,.084),DARK,false,"chrome",0.,1)
+    block(p+Vector3(0,2.41,.197),Vector3(2.32,.34,.311),RAIL)
+    for side in [-1,1]:
+        block(p+Vector3(side*1.075,1.14,.197),Vector3(.17,2.28,.31),RAIL)
+    block(p+Vector3(-1.04,1.12,-.91),Vector3(.09,2.24,1.83),tint)
+    block(p+Vector3(.92,1.22,.41),Vector3(.21,.41,.13),DARK,false,"chrome",0.,1)
+    block(p+Vector3(.92,1.31,.49),Vector3(.13,.07,.03),MINT,false,"bulb")
     block(p+Vector3(0,2.64,.971),Vector3(3.29,.19,2.26),STONE,true)
     for s in [-1,1]:
         rod(p+Vector3(s*1.433,.1,1.787),p+Vector3(s*1.433,2.56,1.787),.103,RAIL)
-    block(p+Vector3(0,.063,1.29),Vector3(3.025,.132,2.26),STONE)
-    block(p+Vector3(0,.169,1.1),Vector3(2.62,.145,1.87),"b5aba4")
+    block(p+Vector3(0,.003,1.29),Vector3(3.025,.025,2.26),STONE)
     words("ПОДЪЕЗД "+str((number%4)+1),p+Vector3(0,2.416,.434),.147,WHITE)
-    poi("entry",p+Vector3(0,1.,.51),"Позвонить в домофон",2.5)
+    poi("entry",p+Vector3(.92,1.22,.51),"Позвонить в домофон",2.5)
 
 func aisle(p,count,col):
     var long=count*.55

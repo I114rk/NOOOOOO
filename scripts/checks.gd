@@ -43,6 +43,8 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--beta5" in args:
+        await beta5()
     elif "--world" in args:
         await world()
     elif "--effects" in args:
@@ -306,6 +308,8 @@ func pair():
     check(await wait_for(func():return game.units.has(peer_id) and game.units[peer_id].ready),"peer transform")
     print("QA round host=",local_host," peers=",game.units.size()," voice=",net.voice.incoming," events=",game.net_events)
     if local_host:
+        game.harm_player(peer_id,100,1)
+        check(not net.pvp and game.units[peer_id].hp==100,"PvP disabled by default")
         game.team_pin(Vector2(51.,-87.))
         check(game.team_time>0. and game.team_point.z== -87.,"host map pin")
     else:
@@ -378,14 +382,25 @@ func pair():
     check(game.menu_mode and not net.live and net.members.size()==2,"back in lobby")
     if local_host:
         net.apply_time(21.,true,1)
+        await hit("pvp")
         await delay(.58)
         await hit("start")
         check(await wait_for(func():return net.active.size()==1,5200),"second game handshake")
         await delay(.53)
+        check(net.pvp,"host enabled PvP")
+        var victim=game.units[peer_id]
+        var from=game.eye(game.units[1])
+        game.host_shot(1,1,from,from.direction_to(game.eye(victim)))
+        check(victim.hp==0,"host hit guest")
+        check(await wait_for(func():return victim.hp==100,4200),"guest respawn")
+        await delay(.24)
         game.time_left=.33
     else:
         check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
         check(absf(game.env.hour-21.)<.47,"night selected")
+        check(net.pvp,"guest received PvP")
+        check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
+        check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
     check(await wait_for(func():return game.finished and ui.page=="result",5500),"round over")
     await snap("netresult")
@@ -774,6 +789,72 @@ func effects():
         check(paint.active_count==0 and paint.drops.is_empty(),"all marks expired")
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
+
+func beta5():
+    await hit("play")
+    await hit("start")
+    await physics(28)
+    var u=game.units[1]
+    var npc=game.crowd[0]
+    var p=game.player
+    npc.set_physics_process(false)
+    npc.position=p.position+Vector3.FORWARD*1.6
+    await physics(3)
+    for i in 7:
+        u.last_fire=-2.
+        game.host_shot(1,8,game.eye(u),game.eye(u).direction_to(npc.position+Vector3.UP))
+        if i<6:check(npc.hp==100-(i+1)*15 and not npc.rig.flail and npc.fright>0.,"nonfatal punch "+str(i))
+    npc.set_physics_process(true)
+    check(npc.hp==0 and npc.rig.flail and npc.rig.crosses.visible,"seven punches")
+    await physics(245)
+    check(npc.rig.flail,"no automatic recovery")
+    var hip=npc.rig.hip_world()
+    place(Vector3(hip.x,.1,hip.z+1.5))
+    await physics(10)
+    look_at_point(npc.rig.hip_world())
+    game.context()
+    game.interact(false)
+    await physics(20)
+    check(npc.carrier==1 and game.held_id==game.city.props.size(),"body pickup")
+    look_at_point(p.cam.global_position+Vector3.FORWARD)
+    game.interact(true)
+    var start=npc.rig.hip_world()
+    await physics(14)
+    check(npc.carrier==0 and npc.rig.hip_world().distance_to(start)>1.,"body throw")
+    check(game.damage_for(u,false,3.)==100 and game.damage_for(u,false,26.)<100,"distance")
+    var duck=game.city.interactions.filter(func(row):return row[0]=="duck")[0]
+    if u.hold>=0:game.drop(1)
+    place(duck[1])
+    game.authorize(1,game.USE,game.city.interactions.find(duck),0,Vector3.ZERO,Vector3.ZERO)
+    check(game.ducks==1 and Prefs.cfg.wallet==1,"first duck")
+    game.duck_returns[duck[4]]=0.
+    game.tick_round()
+    check(not game.city.treasures[duck[4]][2],"duck returns")
+    game.authorize(1,game.USE,game.city.interactions.find(duck),0,Vector3.ZERO,Vector3.ZERO)
+    check(game.ducks==1 and Prefs.cfg.wallet==2,"repeat payout without duplicate progress")
+    game.buy(4)
+    game.buy(5)
+    check(u.hp==125 and game.damage_for(u,true,1.)>15,"damage and HP perks")
+    var barrel=game.city.props.filter(func(b):return b.kind=="drum")[0]
+    place(Vector3(0,.1,12))
+    barrel.position=Vector3(0,1.3,10)
+    barrel.sleeping=false
+    await physics(3)
+    net.request(game.GRAB,barrel.idx)
+    net.request(game.DROP,1,0,Vector3.ZERO,Vector3.FORWARD)
+    check(barrel.armed,"barrel thrown")
+    await physics(100)
+    check(not barrel.armed and barrel.position.distance_to(barrel.initial.origin)<1.,"barrel exploded and reset")
+    place(Vector3(-66.9,.12,-47.6))
+    Input.action_press("north")
+    await physics(51)
+    Input.action_release("north")
+    print("QA entrance ",p.position)
+    check(p.position.z< -51.,"walk inside apartment building")
+    var bank=Prefs.cfg.total_xp
+    net.start_round()
+    check(Prefs.cfg.total_xp==bank and bank>0 and Prefs.cfg.perks.max()==0,"round reset keeps XP")
+    check(npc.hp==100 and not npc.rig.flail and (not npc.rig.crosses or not npc.rig.crosses.visible),"citizen reset")
 
 func inputs():
     if DisplayServer.get_name()=="headless":

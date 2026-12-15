@@ -36,7 +36,7 @@ func lobby_page():
     else:
         text(tr2("Режим","Game mode"),a,y+403,24,PAPER)
         right(tr2(Prefs.MODES[net.room_mode],["Free roam","Three minutes"][net.room_mode]),a+239,y+403,300,23,GOLD,HEAD)
-    text(tr2("Соберите все 13 уток и исследуйте город.","Collect all 13 ducks and explore the town.") if net.room_mode==0 else tr2("За 180 секунд наберите больше очков, чем друзья.","Get the highest score in 180 seconds."),a,y+452,21,SKY,Art.font_bold,539)
+    toggle("pvp",tr2("PvP · урон игрокам","PvP · player damage"),a,y+425,539,net.pvp,host)
     slider("hour",tr2("Время начала","Start time"),a,y+479,539.,net.room_hour,0,23,":00",1,host)
     toggle("day_cycle",tr2("Смена дня и ночи","Day and night cycle"),a,y+557,539,net.room_cycle,host)
     line(Vector2(x+625,y+137),Vector2(x+625,y+615),MID)

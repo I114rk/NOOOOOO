@@ -16,6 +16,7 @@ var touched=0.
 var last_owner=0
 var pre_velocity=Vector3.ZERO
 var active=true
+var armed=false
 var synchronizing=false
 var net_stamp=0.
 const LABELS={"parcel":"коробку","chair":"стул","drum":"бочку","bin":"урну","ball":"мяч"}
@@ -68,6 +69,10 @@ func create(g,k,id,pt,rot,paint,remote):
         sleeping=true
 
 func bump(other):
+    if armed and not receive and not held_by:
+        armed=false
+        game.call_deferred("burst",idx,position,last_owner,game.link.epoch)
+        return
     if age<.35 or held_by!=0:return
     var s=pre_velocity.length()
     if s<2.8:return
@@ -98,6 +103,7 @@ func stream(target):
     synchronizing=true
 
 func reset():
+    armed=false
     transform=initial
     linear_velocity=Vector3.ZERO
     angular_velocity=Vector3.ZERO

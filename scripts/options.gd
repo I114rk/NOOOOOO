@@ -43,8 +43,7 @@ func _ready():
     cfg.port=clampi(cfg.port,1024,65535)
     cfg.fov=clampi(cfg.fov,58,102)
     cfg.sens=clampi(cfg.sens,3,100)
-    if cfg.perks.size()!=4:cfg.perks=[0,0,0,0]
-    for i in 4:cfg.perks[i]=clampi(int(cfg.perks[i]),0,3)
+    reset_perks()
     for k in ["records","tour"]:
         if cfg[k].size()!=2: cfg[k]=[0,0]
     for k in ["volume","music","voices","bob"]:
@@ -101,11 +100,15 @@ func keyname(id):
 func save():
     if is_test:return
     var c=ConfigFile.new()
-    for key in cfg: c.set_value("game",key,cfg[key])
+    for key in cfg:
+        if key!="perks":c.set_value("game",key,cfg[key])
     c.save("user://settings.cfg")
 
+func reset_perks():
+    cfg.perks=[0,0,0,0,0,0,0,0]
+
 func buy(i:int) -> bool:
-    if i<0 or i>3:return false
+    if i<0 or i>=cfg.perks.size():return false
     var price=cfg.perks[i]+1
     if price>3 or cfg.wallet<price:return false
     cfg.perks[i]+=1

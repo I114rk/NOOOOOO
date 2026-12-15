@@ -98,23 +98,23 @@ func store_page():
     cover(x,y,1270,700,nick)
     duck(x+1048,y+59,24)
     text(str(Prefs.cfg.wallet),x+1085,y+73,35,GOLD,HEAD,118)
-    var names=tr2(["Скорость","Выносливость","Прыжок","Ловкость"],["Speed","Stamina","Jump","Dexterity"])
-    var stats=tr2(["К скорости бега","К длительности бега","К силе прыжка","К темпу зарядки"],["Sprint speed","Sprint duration","Jump strength","Reload speed"])
-    for i in 4:
-        var a=x+43+i*299
+    var names=tr2(["Скорость","Выносливость","Прыжок","Ловкость","Сила","Здоровье","Бросок","Эрудит"],["Speed","Stamina","Jump","Dexterity","Power","Health","Throw","Scholar"])
+    var stats=tr2(["Скорость бега","Время бега","Высота прыжка","Перезарядка","Урон","Запас HP","Сила броска","Опыт"],["Sprint speed","Sprint duration","Jump impulse","Reload speed","Damage","Max HP","Throw power","Experience"])
+    for i in names.size():
+        var a=x+43+(i%4)*299
+        var top=y+118+(i/4)*222
         var n=Prefs.cfg.perks[i]
-        rect(a,y+142,282,396,NAVY,21)
-        perk_icon(i,a+141,y+219)
-        center(names[i],a+14,y+321,254,26,PAPER,HEAD)
-        var label=["+10,5%","+26%","+7,4%","+19%"][i]
-        center(stats[i]+"  "+label,a+12,y+360,258,21,SKY)
-        for j in 3:rect(a+26+j*79,y+389,71,10,GOLD if n>j else MID,4)
-        if n<3:
+        rect(a,top,282,208,NAVY,21)
+        center(names[i],a+14,top+44,254,26,PAPER,HEAD)
+        var label=["+10,5%","+26%","+7,4%","+19%","+25%","+25","+20%","+25%"][i]
+        center(stats[i]+"  "+label,a+12,top+80,258,20,SKY)
+        for j in 3:rect(a+26+j*79,top+101,71,9,GOLD if n>j else MID,4)
+        if n<3 and not game.menu_mode:
             var price=n+1
             var title=tr2("Купить за ","Buy for ")+str(price)
-            btn("buy_"+str(i),title,a+22,y+436,238,71,1 if Prefs.cfg.wallet>=price else 0,23)
+            btn("buy_"+str(i),title,a+22,top+128,238,60,1 if Prefs.cfg.wallet>=price else 0,23)
         else:
-            rect(a+22,y+436,238,71,MID)
-            center(tr2("МАКСИМУМ","MAXED"),a+22,y+480,238,21,MINT,HEAD)
+            rect(a+22,top+128,238,60,MID)
+            center(tr2("В раунде","In game") if game.menu_mode else tr2("МАКСИМУМ","MAXED"),a+22,top+166,238,21,MINT,HEAD)
     btn("back",tr2("Назад","Back"),x+44,y+588,200,67)
-    right(tr2("Утки в игре общие. Улучшения сохраняются у каждого игрока.","All players get each duck. Upgrades are saved on your own PC."),x+280,y+630,934,23,SKY)
+    right(tr2("Улучшения действуют до конца раунда. Опыт сохраняется.","Upgrades last one round. You keep your XP."),x+280,y+630,934,23,SKY)

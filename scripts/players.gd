@@ -8,6 +8,9 @@ const EXIT_CAR=5
 const BEEP=6
 const RESCUE=7
 const PING=8
+const PERK=11
+var duck_returns={}
+var found={}
 const GET_UP=9
 const CLAIM=10
 var stage
@@ -93,6 +96,7 @@ func create_unit(id):
     return {"pos":p,"yaw":0.,"pitch":0.,"speed":0.,"bent":false,"air":false,"fast":false,
         "empty":false,"car":-1,"role":0,"hold":-1,"bench":-1,"score":0,"xp":0,"chain":0,"until":0.,
         "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"id":id,"ready":id==link.me,
+        "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],
         "uid":clampi(i,0,7),"pose_time":-1.,"tag":link.members[id],"revision":0}
 
 func clear_players():
@@ -149,8 +153,8 @@ func animate_guests(dt):
         if not units.has(id):continue
         var n=avatars[id]
         var u=units[id]
-        n[0].visible=u.ready
-        if not u.ready:continue
+        n[0].visible=u.ready and u.hp>0
+        if not n[0].visible:continue
         var desired=u.pos
         if u.car>=0:
             var ride=city.cars[u.car]
@@ -165,6 +169,7 @@ func animate_guests(dt):
         n[1].empty_hands=u.empty
         n[1].animate(dt,u.speed if u.car<0 else 0.,false,u.bench>=0,0,link.voice.in_chat.has(id),u.pitch,u.bent and u.car<0)
         n[2].text=("●  " if link.voice.in_chat.has(id) else "")+u.tag
+        if link.pvp:n[2].text+="  %d HP"%u.hp
         if u.car==drive_id and drive_id>=0:
             n[1].visible=not hood and not Input.is_action_pressed("aim") and riding.global_position.distance_squared_to(desired)>5.
             n[2].visible=false
@@ -241,7 +246,8 @@ func car_record(c):
 func npc_packet():
     var ret=PackedFloat32Array()
     for a in crowd:
-        ret.append_array(PackedFloat32Array([a.position.x,a.position.y,a.position.z,a.rotation.y,a.pace,a.state]))
+        var pos=a.rig.hip_world() if a.hp==0 else a.position
+        ret.append_array(PackedFloat32Array([pos.x,pos.y,pos.z,a.rotation.y,a.pace,a.state]))
     return ret
 
 func send_world(id):
@@ -255,11 +261,11 @@ func send_world(id):
     for j in city.panes.size():
         if city.panes[j][2]>0.:broken.append(j)
     for a in crowd:
-        if a.rig.flail:people.append([a.idx,a.rig.hip_world()])
+        if a.rig.flail:people.append([a.idx,a.rig.hip_world(),a.hp])
     for uid in units:
         var u=units[uid]
-        ranks.append([uid,u.score,u.xp,u.car,u.role,u.hold,u.bench,u.pos,u.yaw])
-    link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left])
+        ranks.append([uid,u.score,u.xp,u.car,u.role,u.hold,u.bench,u.pos,u.yaw,u.hp,u.max_hp])
+    link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left,found.keys()])
     for offset in range(0,city.props.size(),23):
         var data=PackedFloat32Array()
         for i in range(offset,mini(offset+23,city.props.size())):data.append_array(PackedFloat32Array(body_record(city.props[i])))
@@ -373,11 +379,20 @@ func drop(id,force=Vector3.ZERO):
     if not units.has(id):return
     var u=units[id]
     if u.hold<0:return
+    var power=15.*(1.+.2*u.levels[2])
+    if u.hold>=city.props.size():
+        var index=u.hold-city.props.size()
+        var push=force.normalized()*power+Vector3.UP*3. if force.length_squared()>.2 else Vector3.ZERO
+        link.distribute("release_body",[index,push])
+        link.distribute("hand",[id,-1])
+        return
     var b=city.props[u.hold]
     net_dirty[b.idx]=20
     b.held_by=0
     b.collision_mask=95
-    if force.length_squared()>.2:b.toss(force.normalized(),15.,id)
+    if force.length_squared()>.2:
+        b.toss(force.normalized(),power,id)
+        b.armed=b.kind=="drum"
     u.hold=-1
     link.distribute("hand",[id,-1])
 

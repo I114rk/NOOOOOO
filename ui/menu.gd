@@ -218,6 +218,11 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if id=="pvp" and net.authority() and not net.live:
+        net.pvp=not net.pvp
+        net.own_pvp=net.pvp
+        net.update_room()
+        return
     Sound.ui("hover",-14.,.84)
     if id.begins_with("rebind_"):
         rebinding=id.trim_prefix("rebind_")

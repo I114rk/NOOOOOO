@@ -73,6 +73,9 @@ func play():
     if ready_world and link.authority():link.start_round()
 
 func new_round(h,day,rules,remaining):
+    Prefs.reset_perks()
+    duck_returns.clear()
+    found.clear()
     get_tree().paused=false
     fx.reset_round()
     if drive_id>=0:detach_local(city.spawns[0],.0)
@@ -146,6 +149,7 @@ func back():
         to_title(false)
 
 func to_title(lobby=false):
+    Prefs.reset_perks()
     get_tree().paused=false
     fx.reset_round()
     if drive_id>=0:detach_local(city.spawns[0],.0)
@@ -187,7 +191,9 @@ func shop_toggle():
     else:set_pause(true,"store")
 
 func buy(id):
+    if menu_mode or finished:return
     if Prefs.buy(id):
+        if id>=4:link.request(PERK,id,Prefs.cfg.perks[id])
         Sound.ui("collect",-7.)
         ui.note(Prefs.loc("Улучшение куплено","Upgrade purchased"))
     else:
@@ -198,6 +204,10 @@ func _physics_process(dt):
     if not ready_world or quitting or menu_mode or finished:return
     if paused and not link.connected_room():return
     record_local()
+    if link.authority():tick_round()
+    if units[link.me].hp<=0:
+        player.disabled=true
+        return
     if paused:
         if drive_id>=0 and not passenger and link.authority():city.cars[drive_id].input_state(Vector2.ZERO,true)
         return

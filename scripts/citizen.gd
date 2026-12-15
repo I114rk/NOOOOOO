@@ -30,6 +30,8 @@ var got_path=false
 var recoveries=0
 var chatter=false
 var demo=false
+var hp=100
+var carrier=0
 
 func create(g,k,p,client=false):
     game=g
@@ -47,6 +49,10 @@ func create(g,k,p,client=false):
     reset()
 
 func reset():
+    hp=100
+    carrier=0
+    $Capsule.disabled=false
+    rig.cross_eyes(false)
     rig.recover()
     collision_layer=4
     collision_mask=67
@@ -121,6 +127,11 @@ func throw_body(force):
     state=5
     velocity=Vector3.ZERO
     rig.launch(force)
+    if hp==0:
+        rig.cross_eyes(true)
+        for bone in rig.bones:bone.set_meta("body_index",idx)
+        net_pos=position+Vector3.UP*.85
+        return
     get_up=3.12+idx%4*.24
     hush=0.
     if not remote:say([0,1,29,30][idx%4],true)
@@ -194,6 +205,15 @@ func _physics_process(dt):
         rig.visible=distance>13. and not (absf(position.x)<5.4 and position.z>1.3 and position.z<10.5)
     else:rig.visible=true
     if rig.flail:
+        if hp==0:
+            var hip=rig.hip_world()
+            var goal=net_pos if remote else game.hand_target(carrier) if carrier else null
+            if goal!=null:
+                var delta=goal-hip
+                if carrier or delta.length_squared()>.16:
+                    var pull=(delta*12.).limit_length(32.)+Vector3.UP*.32
+                    for bone in rig.bones:bone.linear_velocity=pull
+            return
         if not remote:
             get_up-=dt
             if get_up<=0.:

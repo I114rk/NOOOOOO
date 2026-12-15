@@ -39,6 +39,26 @@ var held:Node3D
 var empty_hands=false
 var recoil=0.
 var variant=0
+var crosses:BoneAttachment3D
+
+func cross_eyes(on):
+    if on and not crosses:
+        crosses=BoneAttachment3D.new()
+        sk.add_child(crosses)
+        crosses.bone_name="Head"
+        for side in [-1,1]:
+            for angle in [-PI/4.,PI/4.]:
+                var mark=MeshInstance3D.new()
+                var bar=BoxMesh.new()
+                bar.size=Vector3(.158,.035,.024)*tall
+                mark.mesh=bar
+                mark.material_override=Art.surface("161324")
+                mark.layers=2
+                crosses.add_child(mark)
+                mark.position=Vector3(side*.1,.30,-.321)*tall
+                mark.rotation.z=angle
+    if crosses:crosses.visible=on
+    sk.set_bone_pose_scale(11,Vector3.ONE*(.001 if on else 1.))
 
 func create(number:int,guest=false):
     avatar=number

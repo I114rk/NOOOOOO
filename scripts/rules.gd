@@ -13,18 +13,72 @@ func add_points(n,message,id=1,air=false):
     var u=units[id]
     u.chain=mini(12,u.chain+1 if u.until>game_clock else 1)
     u.until=game_clock+4.2
-    var gain=maxi(1,roundi(n*.1))*(3 if air else 1)
+    var gain=maxi(1,roundi(n*.1*(1.+u.levels[3]*.25)))*(3 if air else 1)
     u.score+=n*u.chain
     u.xp+=gain
     link.distribute("award",[id,u.score,u.xp,u.chain,n*u.chain,gain,air,message])
 
-func bonk(id,dir,source=1,message="В полёт!",air=false,melee=false,where=null):
+func tick_round():
+    for i in duck_returns.keys():
+        if game_clock>=duck_returns[i]:
+            duck_returns.erase(i)
+            link.distribute("duck_return",[i])
+    for id in units:
+        var u=units[id]
+        if u.hp==0 and game_clock>=u.respawn:
+            relocate(id,city.spawns[u.uid],0.)
+            u.safe_until=game_clock+2.
+            link.distribute("health",[id,u.max_hp,u.max_hp])
+
+func damage_for(u,melee,distance):
+    var base=15. if melee else clampf(100.-(distance-8.)*3.,12.,100.)
+    return roundi(base*(1.+.25*u.levels[0]))
+
+func harm_player(id,amount,source):
+    if not link.authority() or not link.pvp or id==source or not units.has(id):return
+    var u=units[id]
+    if u.hp<=0 or u.safe_until>game_clock:return
+    var left=maxi(0,u.hp-amount)
+    if left==0:
+        if u.hold>=0:drop(id)
+        if u.car>=0:server_exit(id)
+        if u.bench>=0:link.distribute("sit",[id,-1])
+        u.respawn=game_clock+3.
+    link.distribute("health",[id,left,u.max_hp])
+    add_points(150 if not left else 15,"PvP",source)
+
+func burst(index,spot,source,epoch):
+    if not link.authority() or menu_mode or finished or epoch!=link.epoch:return
+    link.distribute("burst",[index,spot])
+    net_dirty[index]=22
+    for a in crowd:
+        var diff=a.position+Vector3.UP-spot
+        if diff.length()<5. and a.visible_from(spot):
+            bonk(a.idx,diff.normalized(),source,"Бум!",false,false,null,100)
+    for id in units:
+        var dist=eye(units[id]).distance_to(spot)
+        if dist<5. and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(spot,eye(units[id]),65)).is_empty():
+            harm_player(id,roundi(100.-dist*14.),source)
+    for b in city.props:
+        var diff=b.position-spot
+        if b.idx!=index and not b.held_by and diff.length()<5.:
+            b.toss(diff.normalized(),10.,source)
+            net_dirty[b.idx]=22
+
+func bonk(id,dir,source=1,message="В полёт!",air=false,melee=false,where=null,damage=0):
     if menu_mode or not link.authority() or id<0 or id>=crowd.size():return
     var a=crowd[id]
     if a.rig.flail:return
+    if damage>0:
+        a.hp=maxi(0,a.hp-damage)
+        if a.hp>0:
+            a.hush=0.
+            a.panic(units[source].pos if units.has(source) else a.position-dir,true)
+            add_points(15,"%d HP"%a.hp,source,air)
+            return
     var force=Vector3(dir.x,0,dir.z).normalized()*(5.6 if melee else 9.2)+Vector3.UP*(5.6 if melee else 7.)
     var hit=where if where!=null else a.position+Vector3.UP*1.14
-    link.distribute("rag",[id,a.position,force,hit,dir.normalized(),melee])
+    link.distribute("rag",[id,a.position,force,hit,dir.normalized(),melee,a.hp])
     add_points(100,message,source,air)
 
 func smash(id,p,dir,source=1,air=false):
@@ -86,6 +140,24 @@ func host_shot(id,flags,origin,dir):
         var q=PhysicsRayQueryParameters3D.create(origin,origin+vec*(2.14 if melee else 62.),71)
         if u.car>=0:q.exclude=[city.cars[u.car].get_rid()]
         var result=get_world_3d().direct_space_state.intersect_ray(q)
+        if link.pvp:
+            var nearest=origin.distance_to(result.position if result else q.to)
+            var victim=0
+            for other in units.values():
+                if other.id==id or not other.ready or not other.hp:continue
+                var top=eye(other)
+                var low=top-Vector3.UP*(.46 if other.bent or other.car>=0 else 1.28)
+                var points_on_lines=Geometry3D.get_closest_points_between_segments(origin,q.to,low,top)
+                var distance=origin.distance_to(points_on_lines[0])
+                if distance<nearest and points_on_lines[0].distance_to(points_on_lines[1])<.36:
+                    victim=other.id
+                    nearest=distance
+            if victim:
+                if not objects.has(victim):
+                    objects[victim]=true
+                    harm_player(victim,damage_for(u,melee,nearest),id)
+                if melee:break
+                continue
         if result.is_empty():continue
         var obj=result.collider
         if objects.has(obj):continue
@@ -94,7 +166,7 @@ func host_shot(id,flags,origin,dir):
             contact=result.position
             normal=result.normal
         if obj.has_meta("npc"):
-            bonk(obj.get_meta("npc"),dir,id,"Кулак удачи!" if melee else "В полёт!",air,melee,result.position)
+            bonk(obj.get_meta("npc"),dir,id,"Кулак удачи!" if melee else "В полёт!",air,melee,result.position,damage_for(u,melee,origin.distance_to(result.position)))
             success=true
         elif obj.has_meta("pane"):
             smash(obj.get_meta("pane"),result.position,dir,id,air)
@@ -114,13 +186,26 @@ func authorize(id,op,a,b,p,dir):
     if menu_mode or not link.authority() or not units.has(id) or finished:return
     var u=units[id]
     if id==link.me:record_local()
-    if not u.ready:return
+    if op==PERK:
+        if a<4 or a>7 or b<1 or b>3 or b!=u.levels[a-4]+1:return
+        u.levels[a-4]=b
+        if a==5:link.distribute("health",[id,u.hp+25 if u.hp else 0,u.max_hp+25])
+        return
+    if not u.ready or not u.hp:return
     match op:
         SHOOT:host_shot(id,a,p,dir)
         GRAB:
-            if a<0 or a>=city.props.size() or u.car>=0 or u.hold>=0 or u.bench>=0:return
+            if a<0 or a>=city.props.size()+crowd.size() or u.car>=0 or u.hold>=0 or u.bench>=0:return
+            if a>=city.props.size():
+                var body=crowd[a-city.props.size()]
+                if body.hp or body.carrier or not body.rig.flail:return
+                var hip=body.rig.hip_world()
+                if eye(u).distance_to(hip)>4.8:return
+                if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye(u),hip,65)):return
+                link.distribute("hand",[id,a])
+                return
             var obj=city.props[a]
-            if obj.held_by or eye(u).distance_squared_to(obj.position)>22.:return
+            if obj.held_by or obj.armed or eye(u).distance_squared_to(obj.position)>22.:return
             var q=PhysicsRayQueryParameters3D.create(eye(u),obj.position,65)
             if get_world_3d().direct_space_state.intersect_ray(q):return
             obj.held_by=id
@@ -148,9 +233,11 @@ func authorize(id,op,a,b,p,dir):
                         if npc.position.distance_squared_to(ride.position)<220.:npc.panic(ride.position,true)
                 "duck":
                     if city.treasures[ref][2]:return
-                    link.distribute("collect",[id,ref,ducks+1])
+                    var first=not found.has(ref)
+                    duck_returns[ref]=game_clock+45.
+                    link.distribute("collect",[id,ref,ducks+int(first)])
                     add_points(250,"Находка!",id)
-                    if ducks==city.treasures.size():link.distribute("all_ducks",[])
+                    if first and ducks==city.treasures.size():link.distribute("all_ducks",[])
                 "bench":
                     for peer in units.values():
                         if peer.bench==ref:return
@@ -223,6 +310,27 @@ func take_photo():
 func receive_event(type,data):
     if menu_mode:return
     match type:
+        "health":
+            if not units.has(data[0]):return
+            var unit=units[data[0]]
+            var old=unit.hp
+            unit.hp=data[1]
+            unit.max_hp=data[2]
+            if not unit.hp and old>0:fx.spray(unit.pos+Vector3.UP,Vector3.UP,"paper",90)
+            if data[0]==link.me:
+                player.disabled=not unit.hp or paused or drive_id>=0 or sitting>=0
+                if unit.hp<old:Sound.ui("bonk")
+        "burst":
+            city.props[data[0]].reset()
+            Sound.at("blast",data[1],1.,.63)
+            fx.spray(data[1],Vector3.UP,"pop",120,1.3)
+            fx.spray(data[1],Vector3.UP,"puff",50,1.7)
+        "release_body":
+            var body=crowd[data[0]]
+            body.carrier=0
+            if body.rig.flail and data[1]!=Vector3.ZERO:body.rig.launch(data[1])
+        "duck_return":
+            city.set_taken(data[0],false)
         "award":
             var id=data[0]
             if not units.has(id):return
@@ -258,6 +366,7 @@ func receive_event(type,data):
         "rag":
             var a=crowd[data[0]]
             if a.rig.flail:return
+            a.hp=data[6]
             a.position=data[1]
             a.throw_body(data[2])
             Sound.at("bonk",a.position,-3.,randf_range(.79,1.2))
@@ -279,6 +388,7 @@ func receive_event(type,data):
         "collect":
             if city.treasures[data[1]][2]:return
             city.set_taken(data[1],true)
+            found[data[1]]=true
             ducks=data[2]
             guidance=0.
             Prefs.reward(1,0)
@@ -296,6 +406,7 @@ func receive_event(type,data):
         "horn":Sound.at("horn",data[0],-2.)
         "seat":seat_event(data[0],data[1],data[2],data[3],data[4])
         "hand":
+            if data[1]>=city.props.size():crowd[data[1]-city.props.size()].carrier=data[0]
             if units.has(data[0]):units[data[0]].hold=data[1]
             if data[0]==link.me:
                 held_id=data[1]
@@ -350,6 +461,7 @@ func receive_event(type,data):
             for j in data[1]:city.set_broken(j,true)
             for pair in data[2]:
                 var npc=crowd[pair[0]]
+                npc.hp=pair[2]
                 npc.position=pair[1]-Vector3.UP*.78
                 npc.throw_body(Vector3.ZERO)
             var ranked=data[3].duplicate()
@@ -363,8 +475,12 @@ func receive_event(type,data):
                 u.yaw=row[8]
                 if row[3]>=0:seat_event(row[0],row[3],row[4],row[7],row[8])
                 u.hold=row[5]
+                if u.hold>=city.props.size():crowd[u.hold-city.props.size()].carrier=row[0]
                 u.bench=row[6]
+                u.hp=row[9]
+                u.max_hp=row[10]
             ducks=data[4]
+            for index in data[7]:found[index]=true
             env.set_time(data[5],link.room_cycle)
             time_left=data[6]
         "initial_cars":apply_cars(data[0])
@@ -531,13 +647,15 @@ func car_contacts(car,dir):
 
 func ping_here():
     var d=1000.
-    for a in city.treasures:
+    for i in city.treasures.size():
+        if ducks<city.treasures.size() and found.has(i):continue
+        var a=city.treasures[i]
         if not a[2] and a[1].distance_to(player.position)<d:
             d=a[1].distance_to(player.position)
             marker_at=a[1]+Vector3.UP*.66
     guidance=12. if d<999 else 0.
     ping_text=Prefs.loc("Утка","Duck")
-    announce(Prefs.loc("До утки %d м","Duck %d m away")%roundi(d) if d<999 else Prefs.loc("Все утки найдены!","All ducks collected!"))
+    announce(Prefs.loc("До утки %d м","Duck %d m away")%roundi(d) if d<999 else Prefs.loc("Утки скоро вернутся!","Ducks will return soon!"))
 
 func team_pin(spot):
     if not link.live or menu_mode or finished:return
@@ -570,7 +688,13 @@ func context():
         prompt=bind+Prefs.loc("Встать","Stand up")
         if Input.is_action_just_pressed("interact"):interact(false)
         return
-    var ray=player.ray()
+    var ray=player.ray(3.45,87)
+    if ray and ray.collider.has_meta("body_index"):
+        var index=ray.collider.get_meta("body_index")
+        if not crowd[index].hp and not crowd[index].carrier:
+            prop_id=city.props.size()+index
+            prompt=bind+Prefs.loc("Поднять тело","Pick up body")
+            return
     if ray and ray.collider is RigidBody3D and ray.collider.has_method("toss") and not ray.collider.held_by:
         prop_id=ray.collider.idx
         prompt=bind+Prefs.loc("Взять "+ray.collider.LABELS[ray.collider.kind],"Pick up")
