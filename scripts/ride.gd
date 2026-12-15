@@ -189,13 +189,25 @@ func _physics_process(dt):
     velocity.y=0.
     if absf(speed)>.05:dirty=1.86
     var old=position
+    var approach=velocity
     move_and_slide()
     position.y=initial.origin.y
     if position.distance_squared_to(initial.origin)>.1:moved=true
     crash_cd-=dt
-    if get_slide_collision_count()>0:
-        var hit=get_slide_collision(0)
+    for i in get_slide_collision_count():
+        var hit=get_slide_collision(i)
         var obj=hit.get_collider()
+        if obj and obj.has_method("threshold"):
+            var loss=game.fixture_hit(obj,hit.get_position(),hit.get_normal(),approach,self)
+            if loss>0.:
+                # The support gave way. Retain the tangential motion and spend
+                # only part of the forward momentum tearing it loose.
+                speed*=1.-loss
+                approach-=hit.get_normal()*approach.dot(hit.get_normal())*loss
+                velocity=approach
+                velocity.y=0.
+                dirty=1.86
+                continue
         var impact=absf(hit.get_normal().dot(want))
         if obj and obj.has_meta("pane") and impact>3.2:
             game.smash(obj.get_meta("pane"),hit.get_position(),front,driver)
@@ -207,6 +219,7 @@ func _physics_process(dt):
             speed=-speed*.196
             velocity=front*speed
         else:speed=move_toward(speed,0.,impact*dt*5.)
+        break
     if absf(speed)>1.65:game.car_contacts(self,front*signf(speed))
     frame.rotation.x=lerpf(frame.rotation.x,clampf((speed-prev)*.13,-.084,.044),dt*7.)
     visual(dt)

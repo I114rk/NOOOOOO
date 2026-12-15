@@ -105,12 +105,15 @@ func perimeter_fence(start,end):
     var width=(end-start)/sections
     for i in sections:
         var x=start+width*(i+.5)
-        block(Vector3(x,.24,0),Vector3(width,.48,.42),STONE,false,"panel")
-        block(Vector3(x,1.08,0),Vector3(width,1.3,.17),"427b78" if i%2 else "508780")
-        block(Vector3(x,1.76,0),Vector3(width,.1,.25),RAIL)
-        block(Vector3(x-width*.5,.955,0),Vector3(.19,1.91,.37),MILK)
+        block(Vector3(x,.24,0),Vector3(width,.48,.5),STONE,false,"panel")
+        var p=Vector3(x,0,.61)
+        mount("edge",p+Vector3.UP*.97,Vector3(width-.05,1.84,.22))
+        block(p+Vector3.UP*.95,Vector3(width,1.62,.17),"427b78" if i%2 else "508780")
+        block(p+Vector3.UP*1.76,Vector3(width,.1,.25),RAIL)
+        block(p+Vector3(-width*.5,.955,0),Vector3(.19,1.91,.37),MILK)
         for j in 5:
-            block(Vector3(x+(j-2)*width/5.,1.08,.1),Vector3(.055,1.22,.06),"66a097",false,"plain",0.,1)
+            block(p+Vector3((j-2)*width/5.,.95,.1),Vector3(.055,1.54,.06),"66a097",false,"plain",0.,1)
+        building_fixture=null
 
 func road_closure(x):
     # Local +Z points into town. Extend the road visually behind the barricade.

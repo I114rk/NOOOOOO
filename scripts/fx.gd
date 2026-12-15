@@ -98,6 +98,25 @@ func material(kind):
             m.damping_min=4.
             m.damping_max=8.
             m.gravity.y=-5.
+        "burst":
+            shape=soot
+            m.color_initial_ramp=null
+            m.spread=180.
+            m.gravity=Vector3.UP*3.
+            m.initial_velocity_min=2.
+            m.initial_velocity_max=9.
+            m.damping_min=4.
+            m.damping_max=7.
+            m.scale_min=2.4
+            m.scale_max=6.2
+            var gradient=Gradient.new()
+            gradient.offsets=PackedFloat32Array([0.,.16,.41,.69,1.])
+            gradient.colors=PackedColorArray([Color("fff9b8"),Color("ffb02b"),Color("f45f21"),Color("674944aa"),Color("53434a00")])
+            var ramp=GradientTexture1D.new()
+            ramp.gradient=gradient
+            m.color_ramp=ramp
+            c.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+            c.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         "glass":
             m.color_initial_ramp=null
             m.color=Color("c4faff")
@@ -152,6 +171,20 @@ func spray(at,dir=Vector3.UP,kind="paper",amount=32,seconds=1.1):
     p.basis=Basis(Quaternion(Vector3.FORWARD,dir.normalized())) if kind in ["pop","paper","glass"] else Basis.IDENTITY
     p.restart()
     p.emitting=true
+
+func barrel_burst(at):
+    if DisplayServer.get_name()=="headless":return
+    spray(at,Vector3.UP,"burst",54,.84)
+    spray(at,Vector3.UP,"paper",104,1.26)
+    var light=OmniLight3D.new()
+    light.position=at+Vector3.UP*.45
+    light.light_color=Color("ffac4f")
+    light.omni_range=13.
+    light.light_energy=24.
+    add_child(light)
+    var tween=light.create_tween()
+    tween.tween_property(light,"light_energy",0.,.33).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+    tween.tween_callback(light.queue_free)
 
 func plume(at,kind):
     if DisplayServer.get_name()=="headless":return

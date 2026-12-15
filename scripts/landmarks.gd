@@ -33,7 +33,8 @@ func plaza():
         park_tree(Vector3(i*9.796,.0,5.25),.87)
         bench(Vector3(i*8.21,.033,3.),-i*PI*.5)
         flowers(Vector3(i*10.91,0,.834),1.52,5.67,28)
-        lamp(Vector3(i*7.37,0,-6.91),-.3*i)
+        var post=lamp(Vector3(i*7.37,0,-6.91),-.3*i)
+        post.flags=true
         prop("bin",Vector3(i*6.57,.034,1.94))
     flagline(Vector3(-7.37,4.54,-6.91),Vector3(7.37,4.54,-6.91),25)
     if zone==0:
@@ -49,11 +50,12 @@ func plaza():
         flat(Vector3(0,0,10.36),11.,1.66,"f6edde","walk",.039)
         bandstand(Vector3(-10.24,0,-13.68))
         fountain(Vector3(7.56,0,-12.37),3.49)
+        mount("billboard",Vector3(-13.94,1.68,-7.2),Vector3(4.33,3.26,.24),.51)
         posters(Vector3(-13.94,2.11,-7.2),4.21,0,.51)
-        solid(Vector3(-13.94,1.82,-7.2),Vector3(4.21,3.54,.18),.51)
         var support=Vector3(-13.94,0,-7.2)
         for i in [-1,1]:
             tube(support+Basis(Vector3.UP,.51)*Vector3(i*1.65,.58,0),.089,1.16,DARK)
+        building_fixture=null
         for i in range(3):prop("parcel",Vector3(4.+(i%2)*.82,.044+(i/2)*.76,6.),.1*i)
         prop("ball",Vector3(-3.89,.081,6.7))
         prop("drum",Vector3(5.5,.053,6.73),0.,MINT)
@@ -205,12 +207,13 @@ func construction(p):
     for i in 7:prop("parcel",Vector3(-8.91+(i%3)*.743,.035+(i/3)*.745,10.1))
     for i in 3:prop("drum",Vector3(1.33+i*.82,.04,12.57),0.,RED)
     barrier(Vector3(-18.,0,-18.),Vector3(-18.,0,18.),2.15,false,"5f9394")
-    barrier(Vector3(-18.,0,18.),Vector3(-3.,0,18.),2.15,false,"5f9394")
-    posters(Vector3(-10.84,1.51,18.19),4.71,2)
+    barrier(Vector3(-18.,0,18.),Vector3(-3.,0,18.),2.15,false,"5f9394",2)
     barrier(Vector3(-18.,0,-18.),Vector3(18.,0,-18.),2.15,false,"5f9394")
     barrier(Vector3(18.,0,-18.),Vector3(18.,0,8.),2.15,false,"5f9394")
+    mount("billboard",Vector3(1.,.89,17.99),Vector3(5.41,1.68,.24))
     shop_sign("СТРОЙКА ВЕКА",Vector3(1.,1.28,17.99),5.41,.87,"e89d19",DARK)
     for s in [-1,1]:tube(Vector3(1+s*2.26,.679,18.),.06,1.4,RAIL)
+    building_fixture=null
     place()
     crane(p+Vector3(14.25,0,-10.55),-.58)
 

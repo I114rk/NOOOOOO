@@ -75,6 +75,7 @@ func play():
 func new_round(h,day,rules,remaining):
     Prefs.reset_perks()
     duck_returns.clear()
+    barrel_returns.clear()
     found.clear()
     get_tree().paused=false
     fx.reset_round()
@@ -211,6 +212,16 @@ func _physics_process(dt):
     if paused:
         if drive_id>=0 and not passenger and link.authority():city.cars[drive_id].input_state(Vector2.ZERO,true)
         return
+    var look=Prefs.pad_look(dt)
+    if look!=Vector2.ZERO:
+        look.y*=1. if Prefs.cfg.invert else -1.
+        if drive_id>=0:
+            cam_pan.x=wrapf(cam_pan.x-look.x,-PI,PI)
+            cam_pan.y=clampf(cam_pan.y+look.y*.78,-1.11,1.08)
+        elif not player.disabled:
+            look*=1.-.33*player.gun.aim
+            player.rotation.y=wrapf(player.rotation.y-look.x,-PI,PI)
+            player.pitch=clampf(player.pitch+look.y*.78,-1.482,1.478)
     horn_cd=maxf(0.,horn_cd-dt)
     if drive_id>=0:
         control_ride(dt)
@@ -265,6 +276,7 @@ func track_goals():
 
 func _input(e):
     if not ready_world or quitting:return
+    Prefs.track_input(e)
     if ui.receive_input(e):
         get_viewport().set_input_as_handled()
         return

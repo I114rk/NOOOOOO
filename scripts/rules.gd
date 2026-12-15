@@ -19,6 +19,10 @@ func add_points(n,message,id=1,air=false):
     link.distribute("award",[id,u.score,u.xp,u.chain,n*u.chain,gain,air,message])
 
 func tick_round():
+    for i in barrel_returns.keys():
+        if game_clock>=barrel_returns[i] and pane_clear(city.props[i].initial.origin):
+            barrel_returns.erase(i)
+            link.distribute("new_barrel",[i])
     for i in duck_returns.keys():
         if game_clock>=duck_returns[i]:
             duck_returns.erase(i)
@@ -47,28 +51,59 @@ func harm_player(id,amount,source):
     link.distribute("health",[id,left,u.max_hp])
     add_points(150 if not left else 15,"PvP",source)
 
+func fixture_hit(body,point,normal,approach,car):
+    if not link.authority() or menu_mode or finished:return 0.
+    var impact=maxf(0.,-approach.dot(normal))
+    var resistance=body.threshold()*(.81 if car.van else 1.)
+    if body.broken or impact<resistance:return 0.
+    var direction=(approach.normalized()-normal*.7).slide(Vector3.UP).normalized()
+    link.distribute("break_fixture",[body.idx,point,impact])
+    body.strike(direction,impact,point,car)
+    return clampf((body.mass/340.+.06)*resistance/impact,.035,.43)
+
+const BURST_DAMAGE=[400,300,200,100,50]
+const BURST_RADIUS=15.
+
+func burst_damage(spot,center):
+    var distance=spot.distance_to(center)
+    if distance>BURST_RADIUS:return 0
+    if distance>.01:
+        var ray=PhysicsRayQueryParameters3D.create(spot,center,65)
+        if get_world_3d().direct_space_state.intersect_ray(ray):return 0
+    var band=maxi(0,ceili(distance*BURST_DAMAGE.size()/BURST_RADIUS)-1)
+    return BURST_DAMAGE[band]
+
 func burst(index,spot,source,epoch):
     if not link.authority() or menu_mode or finished or epoch!=link.epoch:return
+    var barrel=city.props[index]
+    if not barrel.active or barrel.kind!="drum":return
+    if barrel.held_by:drop(barrel.held_by)
+    barrel_returns[index]=game_clock+25.
     link.distribute("burst",[index,spot])
-    net_dirty[index]=22
+    net_dirty.erase(index)
     for a in crowd:
-        var diff=a.position+Vector3.UP-spot
-        if diff.length()<5. and a.visible_from(spot):
-            bonk(a.idx,diff.normalized(),source,"Бум!",false,false,null,100)
-    for id in units:
-        var dist=eye(units[id]).distance_to(spot)
-        if dist<5. and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(spot,eye(units[id]),65)).is_empty():
-            harm_player(id,roundi(100.-dist*14.),source)
+        if not a.hp:continue
+        var center=a.rig.hip_world() if a.rig.flail else a.position+Vector3.UP
+        var amount=burst_damage(spot,center)
+        if amount>0:
+            var dir=spot.direction_to(center)
+            bonk(a.idx,dir if dir!=Vector3.ZERO else Vector3.UP,source,"Бум!",false,false,null,amount)
+    if link.pvp:
+        for id in units:
+            var u=units[id]
+            var center=eye(u) if u.car>=0 else u.pos+Vector3.UP*(.65 if u.bent else 1.)
+            var amount=burst_damage(spot,center)
+            if amount>0:harm_player(id,amount,source)
     for b in city.props:
         var diff=b.position-spot
-        if b.idx!=index and not b.held_by and diff.length()<5.:
+        if b.active and not b.held_by and diff.length()<5.:
             b.toss(diff.normalized(),10.,source)
             net_dirty[b.idx]=22
 
 func bonk(id,dir,source=1,message="В полёт!",air=false,melee=false,where=null,damage=0):
     if menu_mode or not link.authority() or id<0 or id>=crowd.size():return
     var a=crowd[id]
-    if a.rig.flail:return
+    if a.hp==0 or (a.rig.flail and damage==0):return
     if damage>0:
         a.hp=maxi(0,a.hp-damage)
         if a.hp>0:
@@ -130,6 +165,7 @@ func host_shot(id,flags,origin,dir):
         jitter=Vector2.ZERO
     var basis=Basis.looking_at(dir,Vector3.UP if absf(dir.y)<.999 else Vector3.RIGHT)
     var objects={}
+    var drums=[]
     var contact=Vector3.ZERO
     var normal=Vector3.ZERO
     var success=false
@@ -172,6 +208,10 @@ func host_shot(id,flags,origin,dir):
             smash(obj.get_meta("pane"),result.position,dir,id,air)
             success=true
         elif obj is RigidBody3D and obj.has_method("toss"):
+            if not obj.active:continue
+            if obj.kind=="drum" and not melee:
+                drums.append([obj.idx,obj.position])
+                continue
             if obj.held_by:drop(obj.held_by)
             obj.toss(dir,8.5 if melee else 13.,id)
             net_dirty[obj.idx]=22
@@ -179,6 +219,7 @@ func host_shot(id,flags,origin,dir):
             success=true
         if melee and success:break
     link.distribute("pop",[id,origin,dir,contact,normal,melee])
+    for drum in drums:burst(drum[0],drum[1],id,link.epoch)
     for a in crowd:
         if a.position.distance_squared_to(origin)<(43. if melee else 635.):a.panic(origin,true)
 
@@ -205,7 +246,7 @@ func authorize(id,op,a,b,p,dir):
                 link.distribute("hand",[id,a])
                 return
             var obj=city.props[a]
-            if obj.held_by or obj.armed or eye(u).distance_squared_to(obj.position)>22.:return
+            if not obj.active or obj.held_by or obj.armed or eye(u).distance_squared_to(obj.position)>22.:return
             var q=PhysicsRayQueryParameters3D.create(eye(u),obj.position,65)
             if get_world_3d().direct_space_state.intersect_ray(q):return
             obj.held_by=id
@@ -310,6 +351,17 @@ func take_photo():
 func receive_event(type,data):
     if menu_mode:return
     match type:
+        "break_fixture":
+            var body=city.fixtures[data[0]]
+            if body.broken:return
+            body.detach(city.is_replica)
+            Sound.at("metal",data[1],clampf(data[2]*.54-11.,-9.,1.),clampf(1.35-body.mass*.006,.73,1.3))
+            fx.spray(data[1],Vector3.UP,"puff",16,.65)
+            if body.lamp_index>=0:
+                var bulb=body.initial*Vector3(0,4.81-2.28,1.24)
+                Sound.at("glass",bulb,-9.)
+                fx.spray(bulb,Vector3.DOWN,"glass",23,.92)
+        "initial_fixtures":apply_fixtures(data[0],true)
         "health":
             if not units.has(data[0]):return
             var unit=units[data[0]]
@@ -320,11 +372,12 @@ func receive_event(type,data):
             if data[0]==link.me:
                 player.disabled=not unit.hp or paused or drive_id>=0 or sitting>=0
                 if unit.hp<old:Sound.ui("bonk")
+        "spent":city.props[data[0]].spent()
+        "new_barrel":city.props[data[0]].reset()
         "burst":
-            city.props[data[0]].reset()
+            city.props[data[0]].spent()
             Sound.at("blast",data[1],1.,.63)
-            fx.spray(data[1],Vector3.UP,"pop",120,1.3)
-            fx.spray(data[1],Vector3.UP,"puff",50,1.7)
+            fx.barrel_burst(data[1])
         "release_body":
             var body=crowd[data[0]]
             body.carrier=0
@@ -365,9 +418,9 @@ func receive_event(type,data):
                 if data[5]:Sound.at("card",data[3],-5.)
         "rag":
             var a=crowd[data[0]]
-            if a.rig.flail:return
+            if a.rig.flail and data[6]!=0:return
             a.hp=data[6]
-            a.position=data[1]
+            if not a.rig.flail:a.position=data[1]
             a.throw_body(data[2])
             Sound.at("bonk",a.position,-3.,randf_range(.79,1.2))
             if Prefs.cfg.blood:fx.splashes.impact(data[3],data[4],a,data[5])
@@ -626,7 +679,7 @@ func control_ride(dt):
     player.gun.physics(dt)
     if Input.is_action_just_pressed("ping"):ping_here()
     if not passenger and link.authority():car.input_state(Input.get_vector("west","east","north","south"),Input.is_action_pressed("jump"))
-    if absf(car.speed)>2. and not passenger and not hood and not Input.is_action_pressed("aim") and not Input.is_action_pressed("blast"):
+    if absf(car.speed)>2. and not passenger and not hood and not Input.is_action_pressed("aim") and not Input.is_action_pressed("blast") and Prefs.pad_look(dt)==Vector2.ZERO:
         cam_pan=cam_pan.lerp(Vector2.ZERO,1.-exp(-dt*1.41))
 
 func car_contacts(car,dir):
@@ -640,7 +693,7 @@ func car_contacts(car,dir):
             else:a.panic(car.position)
         elif local.length_squared()<68. and a.fright<.6:a.panic(car.position)
     for b in city.props:
-        if b.held_by or b.immunity>0.:continue
+        if not b.active or b.held_by or b.immunity>0.:continue
         var d=car.to_local(b.position)
         if absf(d.x)<1.26 and absf(d.z)<2.564 and absf(d.y)<1.69:
             b.toss((dir+Vector3.UP*.13).normalized(),minf(24.,speed+4.),car.driver)

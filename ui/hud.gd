@@ -119,7 +119,13 @@ func render_game():
         if Prefs.cfg.hints and game.advice>0.:
             var hotkeys=tr2("%s   найти утку     %s   киоск     %s   карта     %s   кулаки","%s   find duck     %s   shop     %s   map     %s   fists")%[Prefs.keyname("ping"),Prefs.keyname("store"),Prefs.keyname("atlas"),Prefs.keyname("swap")]
             rect(cx-314,h-84,628,48,BACK,13)
-            center(hotkeys,cx-295,h-52,590,21,PAPER)
+            if Prefs.pad_active:
+                var labels=tr2(["Поиск","Киоск","Карта","Кулаки"],["Locate","Shop","Map","Fists"])
+                for i in 4:
+                    var left=cx-278+i*150
+                    pad_icon(["ping","store","atlas","swap"][i],left,h-60)
+                    text(labels[i],left+34,h-53,20,PAPER)
+            else:center(hotkeys,cx-295,h-52,590,21,PAPER)
     if game.sitting<0 and game.held_id<0:
         if p.bare:
             rect(w-233,h-112,196,77,BACK,16)
@@ -256,7 +262,8 @@ func map_page():
         var team_pos=map_coord(mid,game.team_point)
         draw_dashed_line(map_coord(mid,game.player.position),team_pos,MINT,2.4,8.,true,true)
         map_pin(team_pos-Vector2(0,19),MINT)
-    if hot("pin",mid.x-edge,mid.y-edge,edge*2.,edge*2.) and key_focus!="pin":
+    if hot("pin",mid.x-edge,mid.y-edge,edge*2.,edge*2.) and (Prefs.pad_active or key_focus!="pin"):
+        draw_circle(cursor,11.,INK,false,4.,true)
         draw_circle(cursor,9.,MINT,false,2.5,true)
     var a=x+785
     text(tr2("Переполох","Turmoil"),a,y+125,39,PAPER,Art.font_title,344)
@@ -269,7 +276,8 @@ func map_page():
             for j in 3:rect(a+7+j*6,y+330+i*44-j*6,6,6*(j+1),GOLD,0)
         else:draw_circle(Vector2(a+16,y+325+i*44),8.,[GOLD,MINT,SKY][i])
         text(labels[i],a+48,y+333+i*44,23,PAPER,Art.font_bold,302)
-    text(tr2("ЛКМ   метка для всех","LMB   ping for everyone") if net.connected_room() else tr2("ЛКМ   поставить метку","LMB   pin location"),a,y+506,22,MINT)
+    var action=Prefs.pad_name("jump") if Prefs.pad_active else tr2("ЛКМ","LMB")
+    text(action+("   "+tr2("метка для всех","ping for everyone") if net.connected_room() else "   "+tr2("поставить метку","pin location")),a,y+506,22,MINT)
     text(tr2("%s   поиск утки","%s   locate a duck")%Prefs.keyname("ping"),a,y+540,22,SKY)
     text(tr2("%s   улучшения","%s   upgrades")%Prefs.keyname("store"),a,y+584,22,SKY)
     text(tr2("Держите %s, чтобы вернуться","Hold %s to respawn")%Prefs.keyname("respawn"),a,y+627,21,SKY,Art.font_bold,344)

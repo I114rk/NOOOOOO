@@ -11,10 +11,35 @@ const BINDINGS = {
     "scores":KEY_TAB,"ping":KEY_Q,"respawn":KEY_T
 }
 const MODES = ["Прогулка","Три минуты"]
+const PAD_BUTTONS={
+    "jump":JOY_BUTTON_A,"duck":JOY_BUTTON_B,"interact":JOY_BUTTON_X,"swap":JOY_BUTTON_Y,
+    "sprint":JOY_BUTTON_LEFT_STICK,"inspect":JOY_BUTTON_RIGHT_STICK,
+    "reload":JOY_BUTTON_LEFT_SHOULDER,"voice":JOY_BUTTON_RIGHT_SHOULDER,
+    "ping":JOY_BUTTON_DPAD_UP,"store":JOY_BUTTON_DPAD_RIGHT,"scores":JOY_BUTTON_DPAD_DOWN,
+    "respawn":JOY_BUTTON_DPAD_LEFT,"atlas":JOY_BUTTON_BACK,"pause_game":JOY_BUTTON_START,
+    "horn":JOY_BUTTON_LEFT_STICK,"camera":JOY_BUTTON_Y
+}
+const PAD_AXES={
+    "west":[JOY_AXIS_LEFT_X,-1.],"east":[JOY_AXIS_LEFT_X,1.],
+    "north":[JOY_AXIS_LEFT_Y,-1.],"south":[JOY_AXIS_LEFT_Y,1.],
+    "look_left":[JOY_AXIS_RIGHT_X,-1.],"look_right":[JOY_AXIS_RIGHT_X,1.],
+    "look_up":[JOY_AXIS_RIGHT_Y,-1.],"look_down":[JOY_AXIS_RIGHT_Y,1.],
+    "aim":[JOY_AXIS_TRIGGER_LEFT,1.],"blast":[JOY_AXIS_TRIGGER_RIGHT,1.]
+}
+const PAD_NAMES={
+    "jump":"A","duck":"B","interact":"X","swap":"Y","camera":"Y",
+    "sprint":"LS","horn":"LS","inspect":"RS","reload":"LB","voice":"RB",
+    "ping":"↑","store":"→","scores":"↓","respawn":"←","atlas":"View","pause_game":"Start",
+    "blast":"RT","aim":"LT","north":"LS ↑","south":"LS ↓","west":"LS ←","east":"LS →"
+}
+const PS_NAMES={"A":"×","B":"○","X":"□","Y":"△","LS":"L3","RS":"R3","LB":"L1","RB":"R1","LT":"L2","RT":"R2","View":"Share","Start":"Options"}
+var pad_active=false
+var pad_device=-1
+var playstation=false
 var cfg = {
     "quality": 2, "resolution": 1, "full": false, "vsync": true,
     "volume": 78, "music": 35, "voices": 92, "sens": 45, "fov": 76,
-    "fps": false, "bob": 70, "captions": true, "invert": false,
+    "fps": false, "bob": 70, "captions": true, "invert": false,"pad_sens":48,
     "map":0, "mode":0, "hour":14, "day_cycle":false, "nickname":"Пельмень", "port":27842,
     "wallet":0, "total_xp":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
     "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
@@ -43,6 +68,7 @@ func _ready():
     cfg.port=clampi(cfg.port,1024,65535)
     cfg.fov=clampi(cfg.fov,58,102)
     cfg.sens=clampi(cfg.sens,3,100)
+    cfg.pad_sens=clampi(cfg.pad_sens,5,100)
     reset_perks()
     for k in ["records","tour"]:
         if cfg[k].size()!=2: cfg[k]=[0,0]
@@ -56,6 +82,11 @@ func _ready():
     assign("pause_game",KEY_ESCAPE)
     assign("use_gun",KEY_1)
     assign("use_fist",KEY_2)
+    for action in PAD_AXES:
+        if not InputMap.has_action(action):
+            InputMap.add_action(action)
+            bind_pad(action)
+    Input.joy_connection_changed.connect(pad_connection)
     display_live=DisplayServer.get_name()!="headless" and not is_test
     apply_screen(false)
 
@@ -70,6 +101,44 @@ func assign(id,key):
         ev=InputEventKey.new()
         ev.physical_keycode=key
     InputMap.action_add_event(id,ev)
+    bind_pad(id)
+
+func bind_pad(id):
+    var ev
+    if PAD_BUTTONS.has(id):
+        ev=InputEventJoypadButton.new()
+        ev.button_index=PAD_BUTTONS[id]
+    elif PAD_AXES.has(id):
+        ev=InputEventJoypadMotion.new()
+        ev.axis=PAD_AXES[id][0]
+        ev.axis_value=PAD_AXES[id][1]
+        InputMap.action_set_deadzone(id,.2)
+    else:return
+    ev.device=-1
+    InputMap.action_add_event(id,ev)
+
+func pad_connection(device,connected):
+    if not connected and device==pad_device:
+        pad_active=false
+        pad_device=-1
+
+func track_input(e):
+    if (e is InputEventJoypadButton and e.pressed) or (e is InputEventJoypadMotion and absf(e.axis_value)>.24):
+        if e.device!=pad_device:
+            pad_device=e.device
+            var label=Input.get_joy_name(pad_device).to_lower()
+            playstation="playstation" in label or "dualshock" in label or "dualsense" in label or "ps4" in label or "ps5" in label
+        pad_active=true
+    elif (e is InputEventKey or e is InputEventMouseButton) and e.is_pressed() or e is InputEventMouseMotion and e.relative.length_squared()>4.:
+        pad_active=false
+
+func pad_look(dt):
+    var stick=Input.get_vector("look_left","look_right","look_up","look_down",.18)
+    return stick*(.38+.62*stick.length())*dt*(.65+cfg.pad_sens*.054)
+
+func pad_name(id):
+    var label=PAD_NAMES.get(id,"")
+    return PS_NAMES.get(label,label) if playstation else label
 
 func remap(id,key):
     if not BINDINGS.has(id) or key in [0,KEY_ESCAPE,KEY_1,KEY_2,KEY_F3,KEY_F11]:return false
@@ -92,6 +161,10 @@ func loc(ru,en):
     return en if cfg.locale=="en" else ru
 
 func keyname(id):
+    if pad_active and PAD_NAMES.has(id):return pad_name(id)
+    return keyboard_name(id)
+
+func keyboard_name(id):
     var key=cfg.bindings.get(id,BINDINGS.get(id,KEY_ESCAPE))
     var names={-1:loc("ЛКМ","LMB"),-2:loc("ПКМ","RMB"),-3:loc("СКМ","MMB"),KEY_SPACE:loc("Пробел","Space"),KEY_SHIFT:"Shift",KEY_CTRL:"Ctrl",KEY_TAB:"Tab",KEY_ESCAPE:"Esc"}
     if names.has(key):return names[key]

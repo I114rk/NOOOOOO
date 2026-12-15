@@ -48,7 +48,8 @@ func settings_page():
         rect(b,y+696,w,8,MID,4)
         if net.voice.testing:rect(b,y+696,w*clampf(sqrt(net.voice.peak),0.,1.),8,meter,4)
     else:
-        slider("sens",tr2("Чувствительность мыши","Mouse sensitivity"),a,y+131,w,c.sens,3,100,"%")
+        if Prefs.pad_active:slider("pad_sens",tr2("Чувствительность стика","Stick sensitivity"),a,y+131,w,c.pad_sens,5,100,"%")
+        else:slider("sens",tr2("Чувствительность мыши","Mouse sensitivity"),a,y+131,w,c.sens,3,100,"%")
         toggle("invert",tr2("Инверсия по вертикали","Invert vertical mouse"),b,y+139,w,c.invert)
         var keys=Prefs.BINDINGS.keys()
         for i in keys.size():
@@ -56,11 +57,13 @@ func settings_page():
             var left=a if i<11 else b
             var top=y+218+(i%11)*45
             text(tr2(KEYS_RU[i],KEYS_EN[i]),left,top+28,21,PAPER,Art.font_bold,339)
-            btn("rebind_"+key,Prefs.keyname(key),left+348,top,232,39,0,21)
+            if Prefs.pad_active:pad_icon(key,left+470,top+19)
+            else:btn("rebind_"+key,Prefs.keyboard_name(key),left+348,top,232,39,0,21)
         btn("defaults",tr2("Сбросить управление","Reset controls"),b,y+668,w,40,5,21)
     line(Vector2(a,y+726),Vector2(x+1269,y+726),MID)
     btn("back",tr2("Готово","Done"),a,y+744,222,55,1)
     var help=tr2("Изменения сохраняются автоматически","Changes are saved automatically") if gen else tr2("Нажмите на клавишу и задайте новую.   1 — хлопушка    2 — кулаки","Select a binding and press the new key.   1 — popper    2 — fists")
+    if Prefs.pad_active:help=tr2("Левый стик — движение и меню   /   Правый — обзор   /   %s — пауза","Left stick — move & navigate   /   Right stick — look   /   %s — pause")%Prefs.pad_name("pause_game")
     right(help,x+290,y+781,973,21,SKY)
     if rebinding!="":
         bounds.clear()
@@ -71,7 +74,11 @@ func settings_page():
         center(tr2("Esc — отмена","Esc — cancel"),x+100,y+496,1118,23,SKY)
 
 func perk_icon(i,x,y):
+    draw_set_transform(Vector2(x,y),0.,Vector2.ONE*.43)
+    x=0
+    y=0
     draw_circle(Vector2(x,y),53,MID,true,-1,true)
+    draw_arc(Vector2.ZERO,50,-2.7,-.6,24,MINT,4,true)
     match i:
         0:
             for j in 3:
@@ -90,6 +97,24 @@ func perk_icon(i,x,y):
             draw_arc(Vector2(x,y),26,-1.23,3.98,44,GOLD,6,true)
             line(Vector2(x+7,y-25),Vector2(x+5,y-7),GOLD,6)
             line(Vector2(x+7,y-25),Vector2(x-10,y-35),GOLD,6)
+        4:
+            var star=PackedVector2Array()
+            for j in 16:star.append(Vector2.from_angle(j*PI/8.)*(39. if j%2==0 else 21.))
+            draw_colored_polygon(star,SALMON)
+            draw_circle(Vector2.ZERO,13,GOLD)
+        5:
+            rect(-12,-34,24,68,SALMON,4)
+            rect(-34,-12,68,24,SALMON,4)
+        6:
+            draw_arc(Vector2(-3,19),35,PI,TAU-.47,25,MINT,6,true)
+            draw_circle(Vector2(24,-9),13,GOLD,true,-1,true)
+            line(Vector2(-35,28),Vector2(-12,28),PAPER,5)
+        7:
+            for s in [-1,1]:
+                rect(16*s-14,-23,28,48,PAPER,4)
+                for j in 3:rect(16*s-9,-14+j*11,18,4,MID,1)
+            rect(-4,-21,8,52,GOLD,3)
+    draw_set_transform(Vector2.ZERO)
 
 func store_page():
     var x=size.x*.5-635
@@ -105,7 +130,8 @@ func store_page():
         var top=y+118+(i/4)*222
         var n=Prefs.cfg.perks[i]
         rect(a,top,282,208,NAVY,21)
-        center(names[i],a+14,top+44,254,26,PAPER,HEAD)
+        perk_icon(i,a+36,top+35)
+        center(names[i],a+63,top+44,207,24,PAPER,HEAD)
         var label=["+10,5%","+26%","+7,4%","+19%","+25%","+25","+20%","+25%"][i]
         center(stats[i]+"  "+label,a+12,top+80,258,20,SKY)
         for j in 3:rect(a+26+j*79,top+101,71,9,GOLD if n>j else MID,4)

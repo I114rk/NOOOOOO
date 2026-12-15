@@ -109,6 +109,56 @@ func btn(id,title,x,y,w,h=58,mode=0,sz=24):
     center(title,x+11,y+h*.5+sz*.337+off,w-22,sz,INK if dark else PAPER,HEAD if mode in [1,2] else Art.font_bold)
     return over
 
+func pad_icon(id,x,y):
+    var label=Prefs.PAD_NAMES[id]
+    var p=Vector2(x,y)
+    var tint={"A":MINT,"B":SALMON,"X":Color("72caff"),"Y":GOLD}
+    if label in tint:
+        var c=tint[label]
+        draw_circle(p+Vector2.DOWN,20,INK,true,-1,true)
+        draw_circle(p,17,c,true,-1,true)
+        if not Prefs.playstation:center(label,x-16,y+7,32,20,INK,HEAD)
+        elif label=="A":
+            for s in [-1,1]:line(p-Vector2(7,s*7),p+Vector2(7,s*7),INK,3)
+        elif label=="B":draw_circle(p,9,INK,false,3,true)
+        elif label=="X":draw_rect(Rect2(p-Vector2.ONE*8,Vector2.ONE*16),INK,false,3,true)
+        else:draw_polyline(PackedVector2Array([p+Vector2(0,-10),p+Vector2(10,7),p+Vector2(-10,7),p+Vector2(0,-10)]),INK,3,true)
+    elif label.right(1) in ["↑","↓","←","→"]:
+        var dirs=["↑","↓","←","→"]
+        for i in 4:
+            var pos=p+[Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT][i]*10.
+            rect(pos.x-5,pos.y-5,10,10,GOLD if dirs[i]==label.right(1) else SKY.darkened(.42),2)
+        if label.length()>1:text("LS",x-49,y+7,18,SKY,HEAD)
+    else:
+        var w=60 if label=="View" else 44
+        rect(x-w*.5,y-14,w,28,PAPER,10)
+        center(Prefs.pad_name(id),x-w*.5,y+6,w,16,INK,HEAD)
+
+func menu_glyph(id,p,c):
+    draw_set_transform(p)
+    match id:
+        "play","resume":
+            draw_colored_polygon(PackedVector2Array([Vector2(-10,-15),Vector2(16,0),Vector2(-10,15)]),c)
+        "general":
+            for i in 3:
+                var y=(i-1)*11
+                line(Vector2(-16,y),Vector2(16,y),c,3)
+                draw_circle(Vector2([6,-7,3][i],y),5,c,true,-1,true)
+        "store":
+            for y in [-12,0]:
+                draw_polyline(PackedVector2Array([Vector2(-14,y+11),Vector2(0,y),Vector2(14,y+11)]),c,5,true)
+        "map":
+            for i in 3:rect(-16+i*11,-14+(i%2)*5,9,25,c,2)
+        "invite":
+            draw_circle(Vector2(-6,-8),7,c,true,-1,true)
+            rect(-17,2,22,12,c,6)
+            line(Vector2(11,-8),Vector2(11,6),c,3)
+            line(Vector2(4,-1),Vector2(18,-1),c,3)
+        _:
+            draw_arc(Vector2.ZERO,14,-.96,PI+.96,36,c,4,true)
+            line(Vector2(0,-17),Vector2(0,1),c,4)
+    draw_set_transform(Vector2.ZERO)
+
 func menu_item(id,title,xx,yy,main=false):
     var h=74 if main else 62
     var w=401
@@ -118,8 +168,10 @@ func menu_item(id,title,xx,yy,main=false):
     var ink=INK if over or main else PAPER
     rect(xx+2+off,yy+5,w,h,Color("08182bd9"),15)
     rect(xx+off,yy,w,h,c,15)
-    if main or over:arrow(xx+w-41+off,yy+h*.5,ink,1,1.06)
-    text(title,xx+27+off,yy+h*.5+11,33 if main else 28,ink,HEAD,w-80)
+    menu_glyph(id,Vector2(xx+36+off,yy+h*.5),ink if over or main else (SALMON if id in ["leave","exit"] else MINT))
+    if over and Prefs.pad_active:pad_icon("jump",xx+w-38+off,yy+h*.5)
+    elif main or over:arrow(xx+w-41+off,yy+h*.5,ink,1,1.06)
+    text(title,xx+70+off,yy+h*.5+10,33 if main else 27,ink,HEAD,w-137)
 
 func note(msg):
     banner=msg

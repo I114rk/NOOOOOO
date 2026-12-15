@@ -135,7 +135,7 @@ func relocate():
     var pts=[]
     if night:
         for pt in lamps:
-            if pt.distance_squared_to(p)<2704.:pts.append(pt)
+            if pt!=null and pt.distance_squared_to(p)<2704.:pts.append(pt)
         pts.sort_custom(func(a,b):return a.distance_squared_to(p)<b.distance_squared_to(p))
     for j in lights.size():
         var on=j<pts.size() and j<[3,6,9,12][Prefs.cfg.quality]

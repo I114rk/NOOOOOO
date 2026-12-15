@@ -3,10 +3,10 @@ extends Node
 const Invite=preload("res://scripts/invite.gd")
 const Router=preload("res://scripts/router.gd")
 const Voice=preload("res://scripts/talk.gd")
-const BUILD=10005
+const BUILD=10008
 const DISCOVERY=27843
 const MAX_PLAYERS=8
-const LABEL="NEEEET_10005"
+const LABEL="NEEEET_10008"
 enum {OFF,HOST,JOINING,CLIENT}
 var mode=OFF
 var game

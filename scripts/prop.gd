@@ -85,7 +85,7 @@ func bump(other):
         game.call_deferred("bonk",other.get_meta("npc"),pre_velocity.normalized(),last_owner,"Рикошет!")
 
 func toss(dir,power,owner_id):
-    if receive:return
+    if receive or not active:return
     held_by=0
     freeze=false
     sleeping=false
@@ -97,12 +97,25 @@ func toss(dir,power,owner_id):
     angular_velocity=Vector3(randf_range(-6.,6.),5.,randf_range(-9.,9.))
 
 func stream(target):
+    if not active:return
     net_target=target
     if position.distance_squared_to(target.origin)>18.:
         transform=target
     synchronizing=true
 
+func spent():
+    reset()
+    active=false
+    visible=false
+    freeze=true
+    collision_layer=0
+    collision_mask=0
+
 func reset():
+    active=true
+    visible=true
+    collision_layer=2
+    immunity=0.
     armed=false
     transform=initial
     linear_velocity=Vector3.ZERO
@@ -122,6 +135,7 @@ func network_mode(is_client):
     reset()
 
 func _physics_process(dt):
+    if not active:return
     age+=dt
     if receive:
         if synchronizing:

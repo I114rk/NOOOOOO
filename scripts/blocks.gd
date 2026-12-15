@@ -3,6 +3,29 @@ extends Node3D
 # collision surfaces go into the walkable map. Small accents share MultiMeshes.
 const Prop=preload("res://scripts/prop.gd")
 const Ride=preload("res://scripts/ride.gd")
+const Fixture=preload("res://scripts/fixture.gd")
+var fixtures=[]
+var fallen={}
+var building_fixture
+var flag_layers=[]
+var building_flags=false
+
+func mount(kind,center,dims,yaw=0.):
+    var tr=anchor*Transform3D(Basis(Vector3.UP,yaw),center)
+    var body=Fixture.new()
+    body.setup(fixtures.size(),kind,tr,dims)
+    add_child(body)
+    fixtures.append(body)
+    building_fixture=body
+    if kind!="edge":obstacle(tr.origin,dims,heading+yaw,.065)
+    return body
+
+func set_fixture_light(body,on):
+    var pos=body.initial*Vector3(0,2.24,1.21)
+    env.lamps[body.lamp_index]=pos if on else null
+    env.cached_pos=Vector3.ONE*500.
+    if body.flags:
+        for layer in flag_layers:layer.visible=on
 
 const STONE="d8c6ae"
 const BLUE="34587a"
@@ -222,12 +245,14 @@ func batch(form,tr,col,mat="plain",detail=0):
     var p=tr.origin
     var cell=43. if detail<2 else 29.
     var key=str(form,"/",mat,"/",detail,"/",floori(p.x/cell),"/",floori(p.z/cell))
+    if building_flags:key+="/flags"
     var group=batches.get(key)
     if group==null:
-        group=[[],[],detail,mat]
+        group=[[],[],detail,mat,[]]
         batches[key]=group
         batch_mesh[key]=forms[form]
         batch_mat[key]=make_mat(mat)
+    if building_fixture:group[4].append([building_fixture,group[0].size()])
     group[0].append(tr)
     group[1].append(Color(col).srgb_to_linear())
     static_count+=1
@@ -263,7 +288,10 @@ func finish():
         for i in mesh.instance_count:
             mesh.set_instance_transform(i,group[0][i])
             mesh.set_instance_color(i,group[1][i])
+        for part in group[4]:
+            part[0].bind_part(mesh,part[1],group[0][part[1]],group[3]=="bulb")
         var layer=MultiMeshInstance3D.new()
+        if key.ends_with("/flags"):flag_layers.append(layer)
         layer.multimesh=mesh
         layer.material_override=batch_mat[key]
         layer.name="Grid"+str(get_child_count())
@@ -305,6 +333,8 @@ func can_route():
     return NavigationServer3D.map_get_closest_point_owner(rid,Vector3.ZERO).is_valid()
 
 func words(txt,p,height,c=WHITE,angle=0.,lit=false):
+    if building_fixture:
+        return Art.label3(building_fixture,txt,building_fixture.to_local(pt(p)),height,c,heading+angle-building_fixture.rotation.y,lit)
     return Art.label3(self,txt,pt(p),height,c,heading+angle,lit)
 
 func shop_sign(txt,p,w,h,bg=RED,fg=WHITE,angle=0.):
@@ -427,6 +457,8 @@ func decorate(dt,t):
                     else:panes[i][2]=1.
 
 func reset_state():
+    for body in fallen.values():body.restore()
+    fallen.clear()
     for auto in cars:auto.reset()
     for b in props:b.reset()
     for i in panes.size():set_broken(i,false)

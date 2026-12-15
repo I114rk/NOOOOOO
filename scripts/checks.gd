@@ -43,6 +43,12 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--pad" in args:
+        await gamepad()
+    elif "--barrels" in args:
+        await barrels()
+    elif "--crash" in args:
+        await crash_course()
     elif "--bounds" in args:
         await bounds()
     elif "--beta5" in args:
@@ -331,6 +337,7 @@ func pair():
     if local_host:
         game.harm_player(peer_id,100,1)
         check(not net.pvp and game.units[peer_id].hp==100,"PvP disabled by default")
+        launch_car(closest_fixture("lamp",Vector3(21.9,0,-44)),Vector3.FORWARD,18.)
         game.team_pin(Vector2(51.,-87.))
         check(game.team_time>0. and game.team_point.z== -87.,"host map pin")
     else:
@@ -378,6 +385,8 @@ func pair():
     check(await wait_for(func():return p.gun.ammo==6 and not p.gun.fill,1600),"seat reload complete")
     await key("inspect")
     check(await wait_for(func():return game.avatars[peer_id][1].seat_pose.z>.4,1800),"peer inspection motion")
+    var lamp=closest_fixture("lamp",Vector3(21.9,0,-44))
+    check(lamp.broken and lamp.position.distance_to(lamp.initial.origin)>.4,"moving lamp replicated")
     if local_host:
         await delay(.42)
         net.request(game.EXIT_CAR)
@@ -428,6 +437,7 @@ func pair():
         check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
         check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
+    check(game.city.fallen.is_empty(),"fixture reset in second round")
     check(await wait_for(func():return game.finished and ui.page=="result",5500),"round over")
     await snap("netresult")
     if local_host:
@@ -451,6 +461,7 @@ func rejoin():
     var ride=game.city.cars[0]
     var p=game.player
     var prop=game.city.props.back()
+    var barrel=game.city.props.filter(func(b):return b.kind=="drum").back()
     var pane=game.city.panes[0][0]
     var marker_id=0
     for i in game.city.interactions.size():
@@ -475,6 +486,8 @@ func rejoin():
         p.position=row[1]-Vector3.UP*.43
         net.request(game.USE,marker_id)
         game.smash(0,pane.position,Vector3.FORWARD)
+        launch_car(closest_fixture("lamp",Vector3(21.9,0,-44)),Vector3.FORWARD,18.)
+        game.burst(barrel.idx,barrel.position,1,net.epoch)
         game.bonk(0,Vector3.BACK)
         p.position=ride.exit_pos()
         net.request(game.USE,ride.mark)
@@ -535,6 +548,8 @@ func rejoin():
         if not net.live:return
         check(await wait_for(func():return game.ducks==1 and ride.driver==1,2600),"late baseline")
         check(game.city.panes[0][2]>0.,"broken pane baseline")
+        check(await wait_for(func():return not game.city.fallen.is_empty(),1500),"fallen fixture baseline")
+        check(not barrel.active and not barrel.visible,"spent barrel baseline")
         check(game.units[1].score>0 and game.units[1].xp>0,"score baseline")
         check(Prefs.cfg.wallet==0,"no payout for prior duck")
         check(await wait_for(func():return ride.position.distance_to(start)>.8,3500),"moving car baseline")
@@ -816,6 +831,170 @@ func effects():
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
 
+func pad_press(button):
+    for down in [true,false]:
+        var e=InputEventJoypadButton.new()
+        e.button_index=button
+        e.pressed=down
+        Input.parse_input_event(e)
+        await steps(4)
+
+func pad_axis(axis,value):
+    var e=InputEventJoypadMotion.new()
+    e.axis=axis
+    e.axis_value=value
+    Input.parse_input_event(e)
+    await steps(5)
+
+func gamepad():
+    await pad_press(JOY_BUTTON_DPAD_DOWN)
+    check(ui.key_focus=="store","pad focus")
+    await snap("pad_title")
+    await pad_press(JOY_BUTTON_A)
+    check(ui.page=="store","open upgrades")
+    await snap("pad_store")
+    await pad_press(JOY_BUTTON_B)
+    await pad_press(JOY_BUTTON_DPAD_DOWN)
+    await pad_press(JOY_BUTTON_DPAD_DOWN)
+    await pad_press(JOY_BUTTON_A)
+    await pad_press(JOY_BUTTON_DPAD_RIGHT)
+    await pad_press(JOY_BUTTON_A)
+    check(ui.page=="controls" and ui.slides.has("pad_sens"),"pad settings")
+    await snap("pad_controls")
+    await pad_press(JOY_BUTTON_B)
+    await pad_press(JOY_BUTTON_A)
+    await pad_press(JOY_BUTTON_A)
+    check(ui.page=="game","pad starts round")
+    if ui.page!="game":return
+    var p=game.player
+    var yaw=p.rotation.y
+    var start=p.position
+    await pad_axis(JOY_AXIS_RIGHT_X,.1)
+    check(is_equal_approx(yaw,p.rotation.y),"stick deadzone")
+    await pad_axis(JOY_AXIS_RIGHT_X,.8)
+    await pad_axis(JOY_AXIS_LEFT_Y,-.85)
+    await physics(12)
+    await pad_axis(JOY_AXIS_LEFT_Y,0.)
+    await pad_axis(JOY_AXIS_RIGHT_X,0.)
+    check(absf(yaw-p.rotation.y)>.05 and start.distance_to(p.position)>.3,"walk and look")
+    await pad_press(JOY_BUTTON_BACK)
+    check(ui.page=="map","map")
+    var old=ui.cursor
+    await pad_axis(JOY_AXIS_LEFT_X,1.)
+    await pad_axis(JOY_AXIS_LEFT_X,0.)
+    await pad_press(JOY_BUTTON_A)
+    check(ui.cursor.x>old.x and game.team_time>0.,"pin from stick")
+    await pad_press(JOY_BUTTON_B)
+    await pad_press(JOY_BUTTON_START)
+    check(ui.page=="pause","pause")
+    await pad_press(JOY_BUTTON_B)
+    check(ui.page=="game","resume")
+    var car=game.city.cars[0]
+    place(car.exit_pos())
+    await physics(24)
+    await pad_press(JOY_BUTTON_X)
+    check(game.drive_id==0,"pad enter car")
+    if game.drive_id==0:
+        var hood=game.hood
+        await pad_press(JOY_BUTTON_Y)
+        await pad_axis(JOY_AXIS_LEFT_Y,-1.)
+        await physics(24)
+        check(car.speed>1. and game.hood!=hood,"pad throttle and camera")
+        await pad_axis(JOY_AXIS_LEFT_Y,0.)
+        await pad_press(JOY_BUTTON_X)
+        check(game.drive_id<0,"pad exit car")
+    await shortcut(KEY_F3)
+    check(not Prefs.pad_active,"keyboard prompts")
+
+func barrels():
+    await hit("play")
+    await hit("start")
+    await physics(12)
+    var drum=game.city.props.filter(func(b):return b.kind=="drum")[0]
+    var spot=Vector3(0,1.,-28.)
+    place(spot+Vector3(0,-.93,5.))
+    drum.freeze=true
+    drum.position=spot
+    var distances=[1.,4.,7.,10.,14.,15.,15.2]
+    var expected=[400,300,200,100,50,50,0]
+    for i in distances.size():
+        var a=game.crowd[i]
+        a.set_physics_process(false)
+        a.hp=500 if i<4 else 100
+        a.position=spot+Vector3(distances[i],-1.,0.)
+    await physics(4)
+    look_at_point(spot)
+    game.player_shot(game.player.cam.global_position,game.player.cam.global_position.direction_to(spot),true)
+    check(not drum.active and drum.collision_layer==0,"shot spent drum")
+    await physics(5)
+    await snap("burst")
+    for i in distances.size():
+        var damage=(500 if i<4 else 100)-game.crowd[i].hp
+        print("QA burst ",distances[i]," m: ",damage)
+        check(damage==expected[i],"damage at "+str(distances[i]))
+        game.crowd[i].set_physics_process(true)
+    check(game.burst_damage(Vector3(0,1,-124),Vector3(0,1,-127))==0,"solid cover")
+    game.barrel_returns[drum.idx]=0.
+    game.tick_round()
+    check(drum.active and drum.visible and drum.collision_layer==2,"drum respawn")
+
+func closest_fixture(kind,near):
+    var closest=null
+    for b in game.city.fixtures:
+        if b.kind!=kind:continue
+        if not closest or b.initial.origin.distance_to(near)<closest.initial.origin.distance_to(near):closest=b
+    return closest
+
+func launch_car(b,dir,speed):
+    var car=game.city.cars.back()
+    car.reset()
+    car.position=b.initial.origin-dir*(3. if speed<3. else 5.)
+    car.position.y=car.initial.origin.y
+    car.rotation.y=atan2(-dir.x,-dir.z)
+    car.drive(0)
+    car.input_state(Vector2(0,-1),false)
+    car.speed=speed
+    car.velocity=dir*speed
+    return car
+
+func crash_course():
+    await hit("play")
+    net.apply_time(22,false,0)
+    await hit("start")
+    await physics(12)
+    var pole=closest_fixture("lamp",Vector3(21.9,0,-44))
+    var slow=launch_car(pole,Vector3.FORWARD,2.)
+    slow.input_state(Vector2.ZERO,false)
+    slow.position.z=pole.position.z+2.42
+    await physics(14)
+    check(not pole.broken and slow.position.z>pole.position.z+2.1,"slow contact leaves pole standing")
+    for row in [["lamp",Vector3(21.9,0,-44),Vector3.FORWARD],["sign",Vector3(-21.63,0,-21.79),Vector3.BACK],["panel",Vector3(56,0,-74),Vector3.BACK],["rail",Vector3(-73.24,0,56),Vector3.RIGHT],["billboard",Vector3(57,0,-38),Vector3.FORWARD],["edge",Vector3(0,0,-125),Vector3.FORWARD]]:
+        var b=closest_fixture(row[0],row[1])
+        var dir=row[2]
+        var start=b.initial.origin
+        place(Vector3(start.x,.1,start.z)-dir*6.+dir.cross(Vector3.UP)*4.)
+        look_at_point(start)
+        var car=launch_car(b,dir,18.)
+        await physics(17)
+        print("QA hit ",b.kind," at ",start," broken=",b.broken," speed=",car.speed," body=",b.position)
+        check(b.broken and not b.freeze and (b.kind=="edge" or car.speed>0.) and car.speed<20.,b.kind+" impact response")
+        if b==pole:
+            check(game.env.lamps[b.lamp_index]==null,"lamp off")
+            await snap("pole_hit")
+        await physics(26)
+        if b.kind=="panel":await snap("panel_hit")
+        if b.kind=="edge":check(game.city.in_bounds(car.position,2.),"edge remains closed")
+        else:check((car.position-start).dot(dir)>0.,b.kind+" passage cleared")
+        await physics(58)
+        check(b.position.distance_to(start)>.35 and absf(b.basis.y.y)<.9,b.kind+" tipped over")
+        if b==pole:await snap("pole_down")
+    print("QA fixtures ",game.city.fixtures.size()," broken ",game.city.fallen.size())
+    net.start_round()
+    await physics(3)
+    check(game.city.fallen.is_empty() and game.env.lamps[pole.lamp_index]!=null,"restore lights")
+    for body in game.city.fixtures:
+        check(body.freeze and not body.broken and body.transform.is_equal_approx(body.initial),"restore "+body.name)
+
 func bounds():
     await hit("play")
     await hit("start")
@@ -917,7 +1096,7 @@ func beta5():
     net.request(game.DROP,1,0,Vector3.ZERO,Vector3.FORWARD)
     check(barrel.armed,"barrel thrown")
     await physics(100)
-    check(not barrel.armed and barrel.position.distance_to(barrel.initial.origin)<1.,"barrel exploded and reset")
+    check(not barrel.armed and not barrel.active and not barrel.visible,"thrown barrel exploded")
     place(Vector3(-66.9,.12,-47.6))
     Input.action_press("north")
     await physics(51)

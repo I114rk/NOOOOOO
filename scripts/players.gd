@@ -10,6 +10,7 @@ const RESCUE=7
 const PING=8
 const PERK=11
 var duck_returns={}
+var barrel_returns={}
 var found={}
 const GET_UP=9
 const CLAIM=10
@@ -280,6 +281,8 @@ func send_world(id):
         var u=units[uid]
         ranks.append([uid,u.score,u.xp,u.car,u.role,u.hold,u.bench,u.pos,u.yaw,u.hp,u.max_hp])
     link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left,found.keys()])
+    for index in barrel_returns:link.direct(id,"spent",[index])
+    send_fixtures(0,id)
     for offset in range(0,city.props.size(),23):
         var data=PackedFloat32Array()
         for i in range(offset,mini(offset+23,city.props.size())):data.append_array(PackedFloat32Array(body_record(city.props[i])))
@@ -290,10 +293,48 @@ func send_world(id):
         link.direct(id,"initial_cars",[data])
     if finished:link.direct(id,"finish",[])
 
+func send_fixtures(frame,peer=0):
+    # Late joiners get the entire wreckage once. Moving pieces use the same
+    # compact transform format as props, with sparse corrections after sleep.
+    var data=PackedFloat32Array()
+    var channel=100
+    for b in city.fallen.values():
+        if not peer:
+            if not b.sleeping:b.dirty=6
+            if b.dirty<=0 and frame%120!=(b.idx%60)*2:continue
+            b.dirty=maxi(0,b.dirty-1)
+        data.append_array(PackedFloat32Array(body_record(b)))
+        if data.size()>=208:
+            if peer:link.direct(peer,"initial_fixtures",[data])
+            else:link.send_stream(channel,data)
+            data=PackedFloat32Array()
+            channel+=1
+    if data.is_empty():return
+    if peer:link.direct(peer,"initial_fixtures",[data])
+    else:link.send_stream(channel,data)
+
+func apply_fixtures(buf,initial=false):
+    if buf.size()%8!=0:return
+    for i in range(0,buf.size(),8):
+        var idx=int(buf[i])
+        if idx<0 or idx>=city.fixtures.size():continue
+        var b=city.fixtures[idx]
+        if not b.broken and not initial:continue
+        var pos=Vector3(buf[i+1],buf[i+2],buf[i+3])
+        var q=Quaternion(buf[i+4],buf[i+5],buf[i+6],buf[i+7])
+        var tr=Transform3D(Basis(q.normalized()),pos)
+        if initial:
+            b.detach(true)
+            b.transform=tr
+            b.draw_parts()
+        b.stream(tr)
+
 func send_tick(frame):
     if menu_mode:return
     link.send_stream(0,replay_pose())
-    if frame%2==0:link.send_stream(1,npc_packet())
+    if frame%2==0:
+        link.send_stream(1,npc_packet())
+        if not city.fallen.is_empty():send_fixtures(frame)
     var car_buf=PackedFloat32Array()
     for car in city.cars:
         if car.driver!=0 or car.passenger!=0 or car.active or car.dirty>0. or (car.moved and frame%64==car.idx%64):
@@ -304,6 +345,7 @@ func send_tick(frame):
         var data=PackedFloat32Array()
         var channel=10
         for b in city.props:
+            if not b.active:continue
             if not b.sleeping or b.held_by:
                 net_dirty[b.idx]=8
             if net_dirty.get(b.idx,0)>0 or frame%117==(b.idx%39)*3:
@@ -340,7 +382,9 @@ func accept_stream(packet,buf):
             if buf.size()==2:
                 if absf(env.hour-buf[0])>.033:env.set_time(buf[0],env.cycle)
                 time_left=buf[1]
-        _:apply_props(buf)
+        _:
+            if packet>=100:apply_fixtures(buf)
+            else:apply_props(buf)
 
 func apply_cars(buf):
     if buf.size()%8!=0:return

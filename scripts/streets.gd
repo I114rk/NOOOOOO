@@ -31,23 +31,30 @@ func crossing(x,z):
             block(Vector3(i*.935,.034,side*7.53),Vector3(.59,.01,2.32),c,false,"line",0.,1)
             block(Vector3(side*7.53,.034,i*.935),Vector3(2.32,.01,.59),c,false,"line",0.,1)
         var p=Vector3(side*6.37,0,side*6.21)
-        tube(p+Vector3(0,1.52,0),.059,3.05,"728494","chrome")
-        solid(p+Vector3(0,1.43,0),Vector3(.196,2.86,.196))
         var ang=0. if side==1 else PI
+        var sign_body=mount("sign",p+Vector3.UP*1.55,Vector3(.22,3.,.22),ang)
+        Art.box_col(sign_body,Vector3(.94,.94,.13),Vector3.UP*1.1)
+        tube(p+Vector3(0,1.52,0),.059,3.05,"728494","chrome")
         block(p+Vector3(0,2.65,0),Vector3(.94,.94,.068),YELLOW,false,"line",ang,1)
         block(p+Vector3(0,2.65,.042*side),Vector3(.78,.78,.04),"2461ac",false,"line",ang,1)
         words("▲",p+Vector3(0,2.62,.074*side),.51,WHITE,ang)
         words("↟",p+Vector3(0,2.58,.086*side),.28,DARK,ang)
         tube(p+Vector3(0,.27,0),.154,.54,RAIL,"plain",10,1)
+        building_fixture=null
     place()
 
 func lamp(p,ang=0.):
-    asset("streetlight",p,ang)
-    solid(p+Vector3(0,2.,0),Vector3(.25,4.,.25))
+    var pole=mount("lamp",p+Vector3.UP*2.28,Vector3(.26,4.46,.26),ang)
+    Art.box_col(pole,Vector3(.34,.24,1.46),Vector3(0,2.64,.85))
+    Art.model("streetlight",pole,Vector3.DOWN*2.28).visibility_range_end=115.
+    pole.lamp_index=env.lamps.size()
     env.lamps.append(pt(p+Basis(Vector3.UP,ang)*Vector3(0,4.52,1.21)))
     item("box",p+Basis(Vector3.UP,ang)*Vector3(0,4.811,1.24),Vector3(.261,.051,.63),MILK,"bulb",Vector3(0,ang,0),1)
+    building_fixture=null
+    return pole
 
 func flagline(start,end,count=16):
+    building_flags=true
     var prev=start
     var delta=end-start
     var yaw=atan2(-delta.z,delta.x)
@@ -58,30 +65,32 @@ func flagline(start,end,count=16):
         var mid=(prev+next)*.5
         item("blade",mid-Vector3.UP*.285,Vector3(minf(.51,delta.length()/count*.72),.58,.016),[RED,YELLOW,ICE,WHITE,MINT][i%5],"plain",Vector3(.22,yaw,PI),1)
         prev=next
+    building_flags=false
 
-func barrier(start,end,height=1.5,chain=false,c="42735f"):
+func barrier(start,end,height=1.5,chain=false,c="42735f",poster=-1):
     var delta=end-start
     var length=delta.length()
     var yaw=atan2(-delta.z,delta.x)
-    var center=(start+end)*.5
-    solid(center+Vector3(0,height*.5,0),Vector3(length,height,.14),yaw)
-    for j in [height-.09,.21]:
-        block(center+Vector3(0,j,0),Vector3(length,.073,.065),c,false,"plain",yaw,1)
     var n=ceili(length/2.5)
-    for i in range(n+1):
-        var a=start.lerp(end,i/float(n))
-        tube(a+Vector3(0,height*.51,0),.085,height*1.04,c,"plain",6,1)
-    if chain:
-        var count=ceili(length/.41)
-        for i in range(count):
-            var a=start.lerp(end,(i+.5)/count)
-            block(a+Vector3(0,height*.5,0),Vector3(.038,height*.94,.041),c,false,"plain",yaw,2)
-    else:
-        var n2=ceili(length/2.51)
-        for i in range(n2):
-            var p=start.lerp(end,(i+.5)/n2)
-            block(p+Vector3(0,height*.5,0),Vector3(length/n2-.068,height-.14,.13),c,false,"panel",yaw)
-            block(p+Vector3(0,height-.07,0),Vector3(length/n2,.18,.23),STONE,false,"plain",yaw,1)
+    var width=length/n
+    var axis=delta.normalized()
+    for i in n:
+        var p=start.lerp(end,(i+.5)/n)
+        mount("rail" if chain else "panel",p+Vector3.UP*(height*.5+.03),Vector3(width-.04,height-.04,.16),yaw)
+        for j in [height-.09,.21]:
+            block(p+Vector3.UP*j,Vector3(width,.073,.065),c,false,"plain",yaw,1)
+        tube(p-axis*(width*.5-.07)+Vector3.UP*height*.51,.085,height*1.04,c,"plain",6,1)
+        if i==n-1:tube(p+axis*(width*.5-.07)+Vector3.UP*height*.51,.085,height*1.04,c,"plain",6,1)
+        if chain:
+            var count=ceili(width/.41)
+            for j in count:
+                var a=p+axis*width*((j+.5)/count-.5)
+                block(a+Vector3.UP*height*.5,Vector3(.038,height*.94,.041),c,false,"plain",yaw,2)
+        else:
+            block(p+Vector3.UP*height*.5,Vector3(width-.068,height-.14,.13),c,false,"panel",yaw)
+            block(p+Vector3.UP*(height-.07),Vector3(width,.18,.23),STONE,false,"plain",yaw,1)
+            if poster>=0 and i==n/2:posters(p+Vector3(0,height*.55,.18),width-.3,poster,yaw)
+        building_fixture=null
 
 func tree(p,size=1.,type=0):
     var trunk_h=3.73*size
@@ -141,8 +150,11 @@ func parking(p,rows=6,direction=0.):
         block(Vector3(x,.031,0),Vector3(.12,.019,5.91),WHITE,false,"line",0,1)
         if i<rows and i%4!=2:car(Vector3(x+1.6,.03,randf2(-.4,.4)),randf2(-.06,.06)+(PI if i%2 else 0.),"",i%4==3)
     var signp=Vector3(rows*1.56+.51,0.,3.04)
+    var sign_body=mount("sign",signp+Vector3.UP*1.57,Vector3(.18,3.04,.18))
+    Art.box_col(sign_body,Vector3(1.,1.14,.28),Vector3.UP*1.08)
     tube(signp+Vector3(0,1.56,0),.064,3.09,RAIL)
     shop_sign("P",signp+Vector3(0,2.65,0),1.,1.14,"2164a5")
+    building_fixture=null
     place()
 
 func steps(base,span,width,height,dir=0.,handrail=true):

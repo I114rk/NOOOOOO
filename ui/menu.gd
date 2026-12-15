@@ -1,5 +1,7 @@
 extends "res://ui/painter.gd"
-const VERSION="1.0   /   PC"
+const VERSION="BETA 8   /   PC"
+var stick_dir=Vector2.ZERO
+var repeat_at=0.
 const KEYS_RU=["Вперёд","Назад","Влево","Вправо","Бег","Прыжок / тормоз","Присесть","Выстрел / удар","Прицел / блок","Перезарядка","Действие / выход","Осмотр","Убрать / достать","Говорить","Гудок","Камера машины","Улучшения","Карта и метки","Счёт","Найти утку","На площадь · держать"]
 const KEYS_EN=["Forward","Back","Left","Right","Sprint","Jump / brake","Crouch","Fire / punch","Aim / guard","Reload","Use / exit","Inspect","Holster / draw","Hold to talk","Horn","Car camera","Upgrades","Town map / ping","Score","Find a duck","Respawn · hold"]
 var wants_upnp=false
@@ -25,6 +27,8 @@ func room_event():
 func _process(dt):
     age+=dt
     now+=dt
+    if Prefs.pad_active and page not in ["game","load"] and rebinding=="" and not bounds.is_empty():
+        pad_navigation(dt)
     if dragging!="" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
         dragging=""
         Prefs.save()
@@ -39,6 +43,7 @@ func open(id):
     if id in ["general","controls","store","map"] and page in ["title","pause","game","lobby"]:returning=page
     if id=="invite" and page!="invite":prev=page
     page=id
+    if id=="map":cursor=size*.5-Vector2(201.,-1.)+Vector2(game.player.position.x,game.player.position.z)*2.57
     if id=="game":note_until=0.
     age=0.
     key_focus=""
@@ -106,7 +111,68 @@ func focused():
     var control=get_viewport().gui_get_focus_owner()
     return control is LineEdit and control.visible
 
+func pad_focus():
+    if bounds.is_empty():return
+    set_hover("")
+    var preferred="stay" if ask_exit else {"title":"play","lobby":"start","pause":"resume","map":"pin"}.get(page,"")
+    var ids=bounds.map(func(item):return item[1])
+    if not key_focus in ids:key_focus=preferred if preferred in ids else ids[0]
+    nav_index=ids.find(key_focus)
+
+func pad_navigation(dt):
+    pad_focus()
+    var axis=Input.get_vector("west","east","north","south",.26)
+    if page=="map":
+        var mid=size*.5-Vector2(201.,-1.)
+        var edge=Vector2.ONE*(game.city.limit-.25)*2.57
+        cursor=(cursor+axis*dt*475.).clamp(mid-edge,mid+edge)
+        return
+    var dir=Vector2.ZERO
+    if axis.length()>.45:
+        dir=Vector2(signf(axis.x),0) if absf(axis.x)>absf(axis.y) else Vector2(0,signf(axis.y))
+    if dir!=Vector2.ZERO and (dir!=stick_dir or now>=repeat_at):
+        repeat_at=now+(.33 if dir!=stick_dir else .105)
+        move_focus(dir)
+    stick_dir=dir
+
+func move_focus(dir):
+    pad_focus()
+    if bounds.is_empty():return
+    if dir.x and slides.has(key_focus):
+        var info=slides[key_focus]
+        var cur=net.room_hour if key_focus=="hour" else Prefs.cfg[key_focus]
+        set_slider(key_focus,info[0]+info[1]*(cur+dir.x*info[4]-info[2])/(info[3]-info[2]))
+        return
+    var origin=bounds[nav_index][0].get_center()
+    var best=INF
+    for item in bounds:
+        var delta=item[0].get_center()-origin
+        var forward=delta.dot(dir)
+        if forward<8.:continue
+        var cost=forward+absf(delta.cross(dir))*2.
+        if cost<best:
+            best=cost
+            key_focus=item[1]
+
+func pad_button(button):
+    if rebinding!="":
+        if button==JOY_BUTTON_B:rebinding=""
+        return
+    if focused():get_viewport().gui_release_focus()
+    pad_focus()
+    if button in [JOY_BUTTON_B,JOY_BUTTON_START] or (page=="map" and button==JOY_BUTTON_BACK):
+        back_page()
+    elif button==JOY_BUTTON_A:
+        if key_focus!="" and not slides.has(key_focus):click(key_focus)
+    elif button in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]:
+        var dir={JOY_BUTTON_DPAD_UP:Vector2.UP,JOY_BUTTON_DPAD_DOWN:Vector2.DOWN,JOY_BUTTON_DPAD_LEFT:Vector2.LEFT,JOY_BUTTON_DPAD_RIGHT:Vector2.RIGHT}[button]
+        if page=="map":cursor+=dir*12.
+        else:move_focus(dir)
+
 func input_event(e):
+    if page not in ["game","load"] and e is InputEventJoypadButton:
+        if e.pressed:pad_button(e.button_index)
+        return true
     if rebinding!="":
         if e is InputEventKey and e.pressed and not e.echo or e is InputEventMouseButton and e.pressed:
             var code= -e.button_index if e is InputEventMouseButton else (e.physical_keycode if e.physical_keycode!=0 else e.keycode)
@@ -264,6 +330,7 @@ func click(id):
         "defaults":
             Prefs.defaults()
             Prefs.cfg.sens=45
+            Prefs.cfg.pad_sens=48
             Prefs.cfg.invert=false
             Prefs.save()
             note(tr2("Управление сброшено","Controls reset"))
