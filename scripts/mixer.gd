@@ -24,7 +24,8 @@ func _ready():
         var path="res://audio/voices/%s.txt"%locale
         phrases[locale]=FileAccess.get_file_as_string(path).replace("\r","").strip_edges().split("\n")
     process_mode=Node.PROCESS_MODE_ALWAYS
-    silent=DisplayServer.get_name()=="headless"
+    silent=Prefs.server or DisplayServer.get_name()=="headless"
+    if Prefs.server:AudioServer.set_bus_mute(0,true)
     for b in ["Music","Voices","Town","UI"]:
         AudioServer.add_bus()
         AudioServer.set_bus_name(AudioServer.bus_count-1,b)

@@ -3,10 +3,14 @@ extends Node
 const Invite=preload("res://scripts/invite.gd")
 const Router=preload("res://scripts/router.gd")
 const Voice=preload("res://scripts/talk.gd")
-const BUILD=10013
+const BUILD=10014
+const OLDEST=10011
 const DISCOVERY=27843
 const MAX_PLAYERS=8
-const LABEL="NEEEET_10013"
+const PREFIX="NEEEET_"
+var protocol=BUILD
+var peer_versions={}
+var next_round_at=0
 enum {OFF,HOST,JOINING,CLIENT}
 var mode=OFF
 var game
@@ -68,9 +72,13 @@ func setup(g):
     reset_solo()
 
 func reset_solo():
+    protocol=BUILD
+    peer_versions.clear()
+    next_round_at=0
     me=1
     members={1:clean(Prefs.cfg.nickname)}
     slots={1:0}
+    if Prefs.server:slots[1]=-1
     active.clear()
     handshakes.clear()
     quota.clear()
@@ -211,6 +219,8 @@ func open_gateway():
 
 func router_changed():
     if not router.linked and not router.requested and not router.busy():locked=false
+    if Prefs.server and router.status=="open" and DisplayServer.get_name()=="headless":
+        print("NOOO Server Internet: ",external_code())
     notify_refresh()
 
 func close():
@@ -246,7 +256,8 @@ func browse():
     if Prefs.is_test:targets=["127.0.0.1"]
     for addr in targets:
         search.set_dest_address(addr,DISCOVERY)
-        search.put_packet((LABEL+"?").to_ascii_buffer())
+        for version in range(BUILD,OLDEST-1,-1):
+            search.put_packet((PREFIX+str(version)+"?").to_ascii_buffer())
     search_until=Time.get_ticks_msec()+3400
     notify_refresh()
 
@@ -262,10 +273,14 @@ func discovery(now):
             var message=beacon.get_packet()
             var addr=beacon.get_packet_ip().trim_prefix("::ffff:")
             var reply=beacon.get_packet_port()
-            if message.size()>22 or message.get_string_from_ascii()!=LABEL+"?" or not Invite.internal(addr):continue
+            if message.size()>22 or not Invite.internal(addr):continue
+            var label=message.get_string_from_ascii().trim_suffix("?")
+            var version=int(label.trim_prefix(PREFIX))
+            if version<OLDEST or version>BUILD or message.get_string_from_ascii()!=PREFIX+str(version)+"?":continue
             if now-last_request<180:continue
             last_request=now
-            var data="|".join([LABEL,members[1],str(port),str(nonce),str(members.size()),str(int(live))])
+            var data="|".join([label,members[1],str(port),str(nonce),str(members.size()),str(int(live))])
+            if Prefs.server and version==BUILD:data+="|server"
             beacon.set_dest_address(addr,reply)
             beacon.put_packet(data.to_utf8_buffer())
     if not search:return
@@ -274,10 +289,13 @@ func discovery(now):
         var addr=search.get_packet_ip().trim_prefix("::ffff:")
         if message.size()>150 or not Invite.internal(addr):continue
         var entries=message.get_string_from_utf8().split("|")
-        if entries.size()!=6 or entries[0]!=LABEL or rooms.size()>=8:continue
+        if entries.size() not in [6,7] or rooms.size()>=8:continue
+        var version=int(entries[0].trim_prefix(PREFIX))
+        if version<OLDEST or version>BUILD or entries[0]!=PREFIX+str(version):continue
         var code=Invite.pack(addr,int(entries[2]),int(entries[3]))
         if code=="" or rooms.any(func(r):return r[0]==code):continue
-        rooms.append([code,clean(entries[1]),clampi(int(entries[4]),1,MAX_PLAYERS),entries[5]=="1"])
+        var dedicated=entries.size()==7 and entries[6]=="server"
+        rooms.append([code,clean(entries[1]),clampi(int(entries[4]),1,MAX_PLAYERS)-int(dedicated),entries[5]=="1",version,MAX_PLAYERS-int(dedicated)])
         notify_refresh()
     if now>search_until:
         stop_browse()
@@ -299,6 +317,9 @@ func join_room(code):
         show_note(Prefs.loc("Не удалось создать сетевое соединение.","Could not create connection."))
         return false
     joined_code=code
+    protocol=BUILD
+    for room in rooms:
+        if room[0]==code:protocol=room[4]
     nonce=dest.nonce
     port=dest.port
     mode=JOINING
@@ -312,6 +333,7 @@ func on_peer(id):
 
 func on_leave(id):
     if mode!=HOST:return
+    peer_versions.erase(id)
     handshakes.erase(id)
     active.erase(id)
     voice.forget(id)
@@ -323,11 +345,12 @@ func on_leave(id):
         members.erase(id)
         slots.erase(id)
         update_room()
+        if Prefs.server and live and members.size()==1:lobby_again()
 
 func on_connect():
     if mode==JOINING:
         me=multiplayer.get_unique_id()
-        introduce.rpc_id(1,BUILD,nonce,clean(Prefs.cfg.nickname))
+        introduce.rpc_id(1,protocol,nonce,clean(Prefs.cfg.nickname))
 
 func on_failure():
     if mode==JOINING:disconnected(Prefs.loc("Нет ответа от хоста. Проверьте код и сеть.","No reply from host. Check the code and network."))
@@ -356,22 +379,30 @@ func introduce(version:int,key:int,nick:String):
     if not valid and not locked and key==0:
         var peer=net.get_peer(id)
         valid=peer!=null and Invite.internal(peer.get_remote_address().trim_prefix("::ffff:"))
-    if version!=BUILD or not valid or nick.length()>32 or members.size()>=MAX_PLAYERS:
-        rejected.rpc_id(id,1 if version!=BUILD else 2)
+    var supported=version>=OLDEST and version<=BUILD
+    if not supported or not valid or nick.length()>32 or members.size()>=MAX_PLAYERS:
+        rejected.rpc_id(id,1 if not supported else 2)
         handshakes[id]=Time.get_ticks_msec()-5600
         return
     handshakes.erase(id)
+    peer_versions[id]=version
     members[id]=unique_nick(nick,id)
     slots[id]=free_slot()
     accept_room.rpc_id(id,members,slots,room_hour,room_cycle,room_mode,pvp,police,difficulty)
     update_room()
     if live:
         launch.rpc_id(id,epoch,game.env.hour,room_cycle,room_mode,game.time_left)
+    elif Prefs.server:start_round()
 
 @rpc("authority","call_remote","reliable",0)
 func rejected(reason:int):
     if mode!=JOINING:return
-    disconnected(Prefs.loc("Нужна одинаковая версия у всех игроков.","Use the same build on all PCs.") if reason==1 else Prefs.loc("Код устарел или комната заполнена.","Code expired or lobby full."))
+    # Older hosts keep the pending connection briefly after a version mismatch.
+    if reason==1 and protocol>OLDEST:
+        protocol-=1
+        introduce.rpc_id(1,protocol,nonce,clean(Prefs.cfg.nickname))
+        return
+    disconnected(Prefs.loc("Поддерживаются Beta 11–14.","Beta 11–14 supported.") if reason==1 else Prefs.loc("Код устарел или комната заполнена.","Code expired or lobby full."))
 
 @rpc("authority","call_remote","reliable",0)
 func accept_room(list:Dictionary,positions:Dictionary,h:float,day:bool,rules:int,duel:bool,cops:bool,level:int):
@@ -421,6 +452,7 @@ func apply_roster(list,positions,h,day,rules):
 
 func start_round():
     if not authority():return
+    next_round_at=0
     last_message=""
     if mode==OFF:
         members={1:clean(Prefs.cfg.nickname)}
@@ -444,11 +476,14 @@ func launch(round_id:int,h:float,day:bool,rules:int,time:float):
     live=true
     incoming_seq.clear()
     game.new_round(h,day,rules,time)
-    prepared.rpc_id(1,epoch,Prefs.cfg.popper,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)
+    match protocol:
+        10011:prepared.rpc_id(1,epoch)
+        10012:prepared.rpc_id(1,epoch,game.player.gun.variant_id,Prefs.cfg.lvl_xp)
+        _:prepared.rpc_id(1,epoch,Prefs.cfg.popper,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)
     notify_refresh()
 
 @rpc("any_peer","call_remote","reliable",0)
-func prepared(round_id:int,popper:int,xp:int,unlocked:bool):
+func prepared(round_id:int,popper:int=0,xp:int=0,unlocked:bool=false):
     var id=multiplayer.get_remote_sender_id()
     if mode!=HOST or not live or epoch!=round_id or not members.has(id) or active.has(id):return
     active[id]=true
@@ -458,6 +493,7 @@ func prepared(round_id:int,popper:int,xp:int,unlocked:bool):
 
 func lobby_again():
     if not authority():return
+    next_round_at=0
     if mode==HOST:
         for id in members:
             if id!=1:reset_lobby.rpc_id(id)
@@ -529,7 +565,7 @@ func broadcast_voice(frame,buffer):
 func voice_input(frame:int,buffer:PackedByteArray):
     var id=multiplayer.get_remote_sender_id()
     if mode!=HOST or not members.has(id) or buffer.size()!=Voice.SAMPLES or not voice.check_sender(id):return
-    voice.hear(id,frame,buffer)
+    if not Prefs.server:voice.hear(id,frame,buffer)
     for to in members:
         if to!=1 and to!=id:voice_feed.rpc_id(to,id,frame,buffer)
 
@@ -542,6 +578,9 @@ func _process(dt):
     if mode==JOINING and attempt>0 and now-attempt>8500:on_failure()
     discovery(now)
     if mode==HOST:
+        if Prefs.server and live and game.finished:
+            if not next_round_at:next_round_at=now+10000
+            elif now>=next_round_at:start_round()
         for id in handshakes.keys():
             if now-handshakes[id]>6300:
                 handshakes.erase(id)

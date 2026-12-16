@@ -1,5 +1,5 @@
 extends "res://ui/painter.gd"
-const VERSION="BETA 13   /   PC"
+const VERSION="BETA 14   /   PC"
 var title_taps=0
 var last_tap=-10.
 var stick_dir=Vector2.ZERO
@@ -61,6 +61,7 @@ func open(id):
     bounds.clear()
     slides.clear()
     hide_entries()
+    if id=="server" and not net.hosting():edit.port.text=str(Prefs.cfg.port)
     if id=="bonus":
         edit.bonus.placeholder_text=tr2("Введите код","Enter code")
         field("bonus",size.x*.5-272,size.y*.5-36,544)
@@ -304,6 +305,23 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if page=="server":
+        match id:
+            "server_stop":
+                net.close()
+                game.to_title()
+                return
+            "server_open":
+                if commit_port() and net.open_room():open("server")
+                return
+            "server_restart":
+                if net.live:net.start_round()
+                return
+            "server_exit":
+                game.quit_game()
+                return
+            "kind+","kind-","difficulty+","difficulty-","police","pvp","day_cycle":
+                if net.live:return
     if id=="logo" and page=="title" and not ask_exit:
         title_taps=title_taps+1 if now-last_tap<2. else 1
         last_tap=now
@@ -322,6 +340,9 @@ func click(id):
         return
     if id.begins_with("popper_") and page=="lobby" and not net.live:
         var index=int(id.trim_prefix("popper_"))
+        if net.protocol==10011 or (net.protocol==10012 and Prefs.cfg.lvl_xp<Prefs.POPPERS[index].xp):
+            note(tr2("Недоступно у этого хоста","Unavailable on this host"))
+            return
         if Prefs.allowed_pop(index,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)!=index:
             note(tr2("Осталось побед в «До полуночи»: %d","Till Midnight wins needed: %d")%ceili((Prefs.POPPERS[index].xp-Prefs.cfg.lvl_xp)/float(Prefs.WIN_XP)))
             return

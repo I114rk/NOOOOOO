@@ -40,7 +40,9 @@ func begin():
     timeout=Time.get_ticks_msec()+85000
     running=true
     await steps(6)
-    if "--host-test" in args or "--client-test" in args:
+    if "--server-test" in args:
+        await server_test()
+    elif "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
     elif "--bonus" in args:
@@ -296,6 +298,50 @@ func tone():
     check(expanded.size()==640 and absf(expanded[3].x)>.02,"voice codec")
     return compressed
 
+func server_test():
+    path="user://dedicated_%d.code"%port
+    if Prefs.server:
+        check(net.hosting() and ui.page=="server" and not net.live,"LAN ready")
+        await snap("server")
+        await hit("server_stop")
+        check(not net.hosting(),"stop")
+        await hit("server_open")
+        check(net.hosting() and net.port==port,"reopen")
+        net.enable_beacon()
+        var f=FileAccess.open(path,FileAccess.WRITE)
+        f.store_line(net.local_code())
+        f.close()
+        if not await wait_for(func():return net.active.size()==1,18000):
+            check(false,"join dedicated")
+            return
+        var guest=net.peers()[0]
+        check(await wait_for(func():return game.units[guest].ready),"first motion")
+        check(game.units.size()==1 and not game.units.has(1) and not game.player.live,"no local avatar")
+        await snap("playing")
+        game.add_points(100,"QA",guest)
+        check(await wait_for(func():return game.pop_effects>0,5000),"guest action")
+        net.distribute("finish",[])
+        check(await wait_for(func():return net.next_round_at>0),"automatic round timer")
+        net.next_round_at=Time.get_ticks_msec()
+        check(await wait_for(func():return not net.live and net.members.size()==1,7000),"empty reset")
+        check(net.hosting() and not game.units.size() and game.menu_mode,"server stays available")
+    else:
+        check(await wait_for(func():return FileAccess.file_exists(path),18000),"server code")
+        if not FileAccess.file_exists(path):return
+        var code=FileAccess.get_file_as_string(path).strip_edges()
+        net.browse()
+        check(await wait_for(func():return not net.rooms.is_empty(),3200),"LAN server discovery")
+        check(net.join_room(code),"connect via code")
+        if not await wait_for(func():return net.live and game.points>0,8000):
+            check(false,"dedicated baseline and points")
+            return
+        check(game.units.size()==1 and game.round_mode==Prefs.MIDNIGHT,"dedicated world")
+        var old=net.epoch
+        net.request(game.SHOOT,0,0,game.player.cam.global_position,Vector3.UP)
+        check(await wait_for(func():return net.epoch!=old and net.live,5000),"auto replay")
+        await delay(.4)
+        game.back()
+
 func pair():
     local_host="--host-test" in args
     print("QA net test ",("host" if local_host else "guest"))
@@ -446,7 +492,7 @@ func pair():
         await delay(.53)
         check(net.pvp,"host enabled PvP")
         var victim=game.units[peer_id]
-        check(victim.popper==2 and game.units[1].popper==0,"independent loadouts")
+        check(victim.popper==(0 if net.peer_versions[peer_id]==10011 else 2) and game.units[1].popper==0,"independent loadouts")
         var from=game.eye(game.units[1])
         game.host_shot(1,1,from,from.direction_to(game.eye(victim)))
         check(victim.hp==0,"host hit guest")
@@ -455,7 +501,8 @@ func pair():
         game.time_left=.33
     else:
         Prefs.cfg.all_poppers=true
-        await hit("popper_2")
+        if net.protocol==10012:Prefs.cfg.lvl_xp=6000
+        if net.protocol>=10012:await hit("popper_2")
         check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
         check(absf(game.env.hour-21.)<.47,"night selected")
         check(net.pvp,"guest received PvP")
@@ -463,7 +510,7 @@ func pair():
         check(net.difficulty==2,"host difficulty")
         check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
         check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
-        check(game.player.gun.ammo==36,"loadout survives respawn")
+        check(game.player.gun.ammo==(6 if net.protocol==10011 else 36),"loadout survives respawn")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
     check(game.city.fallen.is_empty(),"fixture reset in second round")
     check(await wait_for(func():return game.finished and ui.page=="result",5500),"round over")

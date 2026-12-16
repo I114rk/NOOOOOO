@@ -60,7 +60,14 @@ func _ready():
     ready_world=true
     print("READY ",crowd.size()," NPC, nav ",city.nav_pos(Vector3(2,0,9))," cars ",city.cars.size())
     env.set_time(14.,false)
-    ui.open("title")
+    if Prefs.server:
+        for arg in OS.get_cmdline_user_args():
+            if arg.begins_with("--port="):Prefs.cfg.port=clampi(int(arg.trim_prefix("--port=")),1024,65535)
+        player.set_active(false)
+        link.open_room("--upnp" in OS.get_cmdline_user_args())
+        ui.open("server")
+        if link.hosting():print("NOOO Server LAN: ",link.local_code()," UDP ",link.port)
+    else:ui.open("title")
     if Prefs.is_test:
         qa=load("res://scripts/checks.gd").new()
         qa.name="Checks"
@@ -95,12 +102,13 @@ func new_round(h,day,rules,remaining):
     game_clock=0.
     net_events=0
     game_start=Time.get_ticks_msec()
-    player.set_active(true)
+    player.set_active(not Prefs.server)
     net_roster()
-    player.spawn(units[link.me].pos,0.)
-    player.gun.visible=true
-    player.cam.make_current()
-    record_local()
+    if not Prefs.server:
+        player.spawn(units[link.me].pos,0.)
+        player.gun.visible=true
+        player.cam.make_current()
+        record_local()
     points=0
     ducks=0
     xp=0
@@ -123,8 +131,8 @@ func new_round(h,day,rules,remaining):
     env.set_time(h,day)
     Sound.state(false)
     Sound.ui("start")
-    ui.open("game")
-    if not Prefs.is_test:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+    ui.open("server" if Prefs.server else "game")
+    if not Prefs.server and not Prefs.is_test:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if rules==Prefs.MIDNIGHT:
         announce(Prefs.loc("До полуночи: хлопните 120 горожан, спрячьте 40","By midnight: pop 120 townsfolk, stow 40"))
     else:announce(Prefs.loc("Найдите все утки в городе!","Find all the ducks in town!") if rules==0 else Prefs.loc("Наберите максимум очков за 3 минуты!","Score as much as you can in 3 minutes!"))
@@ -179,7 +187,7 @@ func to_title(lobby=false):
     env.set_time(link.room_hour if lobby else 14.,false)
     Sound.state(true)
     Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
-    ui.open("lobby" if lobby else "title")
+    ui.open("server" if Prefs.server else ("lobby" if lobby else "title"))
 
 func joined_lobby():
     ui.open("lobby")
@@ -212,6 +220,7 @@ func _physics_process(dt):
     record_local()
     patrol.step(dt)
     if link.authority():tick_round()
+    if Prefs.server:return
     if units[link.me].hp<=0:
         player.disabled=true
         return
@@ -291,7 +300,7 @@ func _input(e):
     if ui.receive_input(e):
         get_viewport().set_input_as_handled()
         return
-    if menu_mode or finished:return
+    if Prefs.server or menu_mode or finished:return
     if e is InputEventMouseMotion and drive_id>=0 and not paused:
         var factor=.00032+Prefs.cfg.sens*.000056
         cam_pan.x=wrapf(cam_pan.x-e.screen_relative.x*factor,-PI,PI)

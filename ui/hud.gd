@@ -14,6 +14,7 @@ func _draw():
         center(tr2("ГОТОВИМ ПЕРЕПОЛОХ","PREPARING THE TOWN")+".".repeat(int(now*3)%4),0,middle.y+113,size.x,25,GOLD,HEAD)
         return
     match page:
+        "server":server_page()
         "title":title_page()
         "bonus":bonus_page()
         "lobby":lobby_page()
@@ -30,10 +31,6 @@ func _draw():
         var width=clampf(Art.font_bold.get_string_size(banner,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+72.,272.,size.x-156)
         rect((size.x-width)*.5,17,width,54,MINT,15)
         center(banner,(size.x-width)*.5+17,52,width-34,22,INK)
-
-func clock_text():
-    var mins=int(ceilf(game.time_left)) if game.round_mode==1 else int(fposmod(game.env.hour,24.)*60.)
-    return "%02d:%02d"%[mins/60,mins%60]
 
 func render_game():
     var cx=size.x*.5
@@ -97,7 +94,7 @@ func render_game():
             right("%d / %d"%[n,goal],w-155,y,102,19,MINT if n>=goal else PAPER,HEAD)
     if net.connected_room():
         var pos=247 if game.round_mode==Prefs.MIDNIGHT else 129
-        var online=tr2("В сети","Online")+"   "+str(net.members.size())
+        var online=tr2("В сети","Online")+"   "+str(game.units.size())
         if Prefs.cfg.voice_chat:online+="    /    "+Prefs.keyname("voice")+"  "+tr2("голос","talk")
         right(online,w-365,pos,315,20,ICE,Art.font_bold,4)
         if net.voice.talking:

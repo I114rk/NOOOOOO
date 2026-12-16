@@ -136,7 +136,7 @@ func create_unit(id):
         "empty":false,"car":-1,"role":0,"hold":-1,"bench":-1,"score":0,"xp":0,"chain":0,"until":0.,
         "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"healing":0,"heal_at":0.,"id":id,"ready":id==link.me,
         "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],"seat_pose":0,
-        "popper":Prefs.cfg.popper if id==link.me else 0,
+        "popper":Prefs.equipped(link.protocol) if id==link.me else 0,
         "uid":clampi(i,0,7),"pose_time":-1.,"tag":link.members[id],"revision":0}
 
 func clear_players():
@@ -157,6 +157,7 @@ func net_roster():
     for id in units.keys():
         if not link.members.has(id):remove_member(id)
     for id in link.members:
+        if id==1 and link.slots.get(1)==-1:continue
         if not units.has(id):units[id]=create_unit(id)
         units[id].tag=link.members[id]
         if id==link.me:continue

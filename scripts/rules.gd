@@ -617,6 +617,7 @@ func receive_event(type,data):
         "finish":
             if finished:return
             finished=true
+            if Prefs.server:return
             if round_mode==Prefs.MIDNIGHT and not data.is_empty():
                 win_xp=Prefs.WIN_XP
                 Prefs.cfg.lvl_xp+=win_xp

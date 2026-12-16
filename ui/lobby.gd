@@ -83,10 +83,11 @@ func lobby_page():
     right(tr2("Ур. %d","Lv. %d")%Prefs.level()+"   ·   %d LVL XP"%Prefs.cfg.lvl_xp,b+150,y+439,378,20,GOLD,HEAD)
     for i in Prefs.POPPERS.size():
         var item=Prefs.POPPERS[i]
-        var locked=Prefs.allowed_pop(i,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)!=i
+        var locked=i!=0 and (net.protocol==10011 or Prefs.allowed_pop(i,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers and net.protocol>=10013)!=i)
         var left=b+i*179
-        btn("popper_"+str(i),Prefs.pop_name(i),left,y+451,170,47,1 if Prefs.cfg.popper==i else (3 if locked else 0),20)
+        btn("popper_"+str(i),Prefs.pop_name(i),left,y+451,170,47,1 if Prefs.equipped(net.protocol)==i else (3 if locked else 0),20)
         var desc=tr2("Ур. %d · %d XP","Lv. %d · %d XP")%[item.level,item.xp] if locked else tr2(["Залп","Точный","Очередь"],["Burst","Precision","Rapid"])[i]+" · %d"%item.size
+        if locked and net.protocol==10011:desc=tr2("Нет в Beta 11","Not in Beta 11")
         center(desc,left,y+524,170,16,SKY if locked else MINT,HEAD)
     if host:
         if off:
@@ -185,8 +186,67 @@ func join_page():
             var yy=y+382+(i-scroll_lan)*55
             rect(a,yy,984,50,NAVY)
             text(r[1],a+22,yy+33,23,PAPER,Art.font_bold,342)
-            text("%d / 8"%r[2],a+425,yy+33,21,MINT,HEAD)
+            text("%d / %d"%[r[2],r[5]],a+425,yy+33,21,MINT,HEAD)
             text(tr2("В игре","Playing") if r[3] else tr2("Лобби","Lobby"),a+590,yy+33,21,SKY)
             if not busy:btn("room_"+str(i),tr2("Войти","Join"),a+814,yy,170,50,2,21)
     btn("back",tr2("Отмена","Cancel") if busy else tr2("Назад","Back"),a,y+625,206,61)
-    right(tr2("У обоих игроков должна быть одинаковая версия.","Both players need the same version."),a+236,y+663,743,21,SKY)
+    right(tr2("Совместимость: Beta 11–14 · Игра и NOOO Server","Compatible: Beta 11–14 · Game and NOOO Server"),a+236,y+663,743,21,SKY)
+
+func clock_text():
+    var mins=int(ceilf(game.time_left)) if game.round_mode==1 else int(fposmod(game.env.hour,24.)*60.)
+    return "%02d:%02d"%[mins/60,mins%60]
+
+func server_page():
+    draw_rect(Rect2(Vector2.ZERO,size),INK)
+    var x=size.x*.5-630
+    var y=size.y*.5-380
+    var a=x+48
+    var b=x+684
+    var online=net.hosting()
+    var state=tr2("Остановлен","Stopped")
+    if online:state=tr2("Идёт игра","Playing") if net.live else tr2("Ожидаем игроков","Waiting for players")
+    if net.next_round_at:state=tr2("Новый раунд через %d с","Restart in %d s")%maxi(0,ceili((net.next_round_at-Time.get_ticks_msec())/1000.))
+    cover(x,y,1260,760,"NOOO Server  ·  Beta 14",state)
+    line(Vector2(b-37,y+130),Vector2(b-37,y+633),MID)
+    if online:
+        text("LAN   ·   "+net.ips[net.ip_index]+" : "+str(net.port),a,y+160,22,SKY,HEAD)
+        text(net.local_code(),a,y+218,35,GOLD,HEAD)
+        btn("copy",tr2("Копировать","Copy"),a+403,y+180,158,50,1,19)
+        if net.ips.size()>1:btn("address",tr2("Сменить IP","Next IP"),a+402,y+125,158,42,0,18)
+        toggle("upnp",tr2("Интернет через UPnP","Internet via UPnP"),a,y+267,560,net.router.requested,net.router.status!="closing")
+        text(gateway_label(),a,y+350,20,SKY,Art.font_bold,562)
+        if net.external_code()!="":
+            text(net.external_code(),a,y+408,35,MINT,HEAD)
+            btn("internet",tr2("Копировать","Copy"),a+403,y+370,158,50,2,19)
+        text(tr2("Игроки  ·  %d / 7","Players  ·  %d / 7")%(net.members.size()-1),a,y+460,23,PAPER,HEAD)
+        var n=0
+        for id in net.members:
+            if id==1:continue
+            text(net.members[id]+"  ·  B"+str(net.peer_versions[id]-10000),a+(n%2)*284,y+498+36*(n/2),19,MINT if net.active.has(id) else SKY,Art.font_bold,276)
+            n+=1
+    else:
+        text(tr2("Порт UDP","UDP port"),a,y+172,24,PAPER)
+        field("port",a+209,y+132,188)
+        text(tr2("При запуске создаётся новый код LAN.","Starting creates a new LAN code."),a,y+242,21,SKY)
+        text(tr2("UPnP можно включить после запуска.","You can enable UPnP after starting."),a,y+278,21,SKY)
+    var mode_name=tr2(Prefs.MODES,Prefs.MODES_EN)[net.room_mode]
+    var level=tr2(["Лёгкая","Обычная","Сложная"],["Easy","Normal","Hard"])[net.difficulty]
+    if not net.live:
+        choice("kind",tr2("Режим","Mode"),b,y+131,526,mode_name)
+        if net.police:choice("difficulty",tr2("Сложность","Difficulty"),b,y+195,526,level)
+    else:
+        text(mode_name,b,y+170,30,GOLD,HEAD)
+        text(clock_text()+"   ·   "+(level if net.police else tr2("Без полиции","Police off")),b,y+229,24,SKY,HEAD)
+    toggle("police",tr2("Полиция","Police"),b,y+263,526,net.police,not net.live)
+    toggle("pvp","PvP",b,y+325,526,net.pvp,not net.live)
+    toggle("day_cycle",tr2("Смена освещения","Day and night"),b,y+387,526,net.room_cycle,not net.live)
+    if net.room_mode!=Prefs.MIDNIGHT:
+        slider("hour",tr2("Время начала","Start hour"),b,y+455,526,net.room_hour,0,23,":00",1,not net.live)
+    elif net.live:text(tr2("День %d  ·  %d / 120  ·  %d / 40","Day %d  ·  %d / 120  ·  %d / 40")%[game.day_number,game.popped,game.stored],b,y+494,24,MINT,HEAD)
+    text(tr2("Первый игрок запускает раунд.","The first player starts a round."),b,y+555,21,SKY)
+    text(tr2("Настройки доступны, пока комната пуста.","Edit settings while the room is empty."),b,y+589,21,SKY)
+    text(tr2("Коды содержат IP и порт. Делитесь только с друзьями.","Codes contain IP and port. Share only with friends."),b,y+623,18,GOLD,Art.font_bold,526)
+    line(Vector2(a,y+645),Vector2(x+1210,y+645),MID)
+    btn("server_exit",tr2("Выход","Exit"),a,y+670,190,59)
+    if net.live:btn("server_restart",tr2("Новый раунд","New round"),a+220,y+670,336,59,2)
+    btn("server_stop" if online else "server_open",(tr2("Остановить сервер","Stop server") if online else tr2("Запустить сервер","Start server")),b,y+670,526,59,4 if online else 1)

@@ -84,9 +84,9 @@ func _ready():
     glow.visible=false
     reset()
 
-func reset():
-    if variant_id!=Prefs.cfg.popper:
-        variant_id=Prefs.cfg.popper
+func reset(selected=Prefs.cfg.popper):
+    if variant_id!=selected:
+        variant_id=selected
         profile=Prefs.POPPERS[variant_id]
         Art.pop_style(body,variant_id,true)
     ammo=profile.size

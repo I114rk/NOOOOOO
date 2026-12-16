@@ -75,6 +75,12 @@ var cfg = {
     "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true, "difficulty":1
 }
 var is_test := false
+var server=OS.has_feature("nooo_server") or "--server" in OS.get_cmdline_user_args()
+var settings_path="user://server.cfg" if server else "user://settings.cfg"
+
+func equipped(protocol):
+    if protocol==10011:return 0
+    return allowed_pop(cfg.popper,cfg.lvl_xp,cfg.all_poppers and protocol>=10013)
 var display_live := false
 signal changed
 
@@ -82,7 +88,15 @@ func _ready():
     process_mode = Node.PROCESS_MODE_ALWAYS
     is_test = OS.get_cmdline_user_args().has("--qa")
     var c = ConfigFile.new()
-    if not is_test and c.load("user://settings.cfg")==OK:
+    if server:
+        cfg.nickname="NOOO Server"
+        cfg.full=false
+        cfg.resolution=1
+        cfg.mode=MIDNIGHT
+        Engine.max_fps=60
+        get_window().title="NOOO Server · Beta 14"
+        get_viewport().disable_3d=true
+    if not is_test and c.load(settings_path)==OK:
         for key in cfg:
             var val = c.get_value("game",key,cfg[key])
             if typeof(val) == typeof(cfg[key]):
@@ -207,7 +221,7 @@ func save():
     var c=ConfigFile.new()
     for key in cfg:
         if key!="perks":c.set_value("game",key,cfg[key])
-    c.save("user://settings.cfg")
+    c.save(settings_path)
 
 func reset_perks():
     cfg.perks=[0,0,0,0,0,0,0,0]

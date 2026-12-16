@@ -92,7 +92,7 @@ func spawn(at,heading):
     dispersion=0.
     at_wheel=false
     press_cd=.29
-    gun.reset()
+    gun.reset(Prefs.equipped(game.link.protocol))
 
 func rotate_view(relative:Vector2):
     if not live or disabled:return
