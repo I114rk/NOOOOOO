@@ -97,6 +97,9 @@ func create(number:int,guest=false):
         for id in ["popper","bell","slide"]:Art.model(id,held)
         held.position=Vector3(.158,1.25,-.4)
 
+func style_pop(index):
+    Art.pop_style(held,index)
+
 func build_mesh(number:int) -> Mesh:
     if Art.variants.has(number):return Art.variants[number]
     if not Art.geo.has("face"):Art.mesh("faces")

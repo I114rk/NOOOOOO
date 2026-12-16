@@ -161,10 +161,10 @@ func render_game():
             center(tr2("КУЛАКИ","FISTS"),w-220,h-64,170,24,GOLD,HEAD)
         else:
             rect(w-251,h-119,216,84,BACK,16)
-            text(str(gun.ammo),w-226,h-60,48,PAPER,HEAD)
-            for i in gun.CAPACITY:
-                rect(w-169+i*18,h-94,13,35,GOLD if i<gun.ammo else MID,4)
-                rect(w-169+i*18,h-66,13,7,SALMON if i<gun.ammo else NAVY,3)
+            center(str(gun.ammo),w-243,h-61,74,42,PAPER,HEAD)
+            center(Prefs.pop_name(gun.variant_id),w-169,h-82,122,18,GOLD,HEAD)
+            rect(w-165,h-70,114,10,MID,4)
+            if gun.ammo:rect(w-165,h-70,114.*gun.ammo/gun.profile.size,10,GOLD,4)
             if gun.fill or gun.ammo==0:
                 var msg=tr2("Зарядка…","Reloading…") if gun.fill else Prefs.keyname("reload")+tr2("  Зарядить","  Reload")
                 right(msg,w-320,h-134,279,21,GOLD,HEAD,5)
@@ -224,13 +224,18 @@ func scores(done):
     rows.sort_custom(func(a,b):return a.score>b.score)
     for i in rows.size():
         var u=rows[i]
-        var yy=y+177+i*51
+        var yy=y+177+i*(47 if game.win_xp else 51)
         rect(x+50,yy,870,45,MID if u.id==net.me else NAVY,10)
         text(str(i+1),x+76,yy+32,23,GOLD,HEAD)
         text(u.tag,x+139,yy+32,23,PAPER,Art.font_bold,311)
         right(str(u.score),x+466,yy+32,201,23,GOLD,HEAD)
         right(str(u.xp),x+700,yy+32,175,23,MINT,HEAD)
     if done:
+        if game.win_xp:
+            var reward="+%d LVL XP  ·  "%game.win_xp+tr2("Ур. %d","Lv. %d")%Prefs.level()
+            for i in [1,2]:
+                if Prefs.cfg.lvl_xp==Prefs.POPPERS[i].xp:reward+=tr2("  ·  Открыто: ","  ·  Unlocked: ")+Prefs.pop_name(i)
+            center(reward,x+50,y+584,870,24,MINT,HEAD)
         btn("leave",tr2("В лобби","To lobby") if net.hosting() else tr2("Выйти","Leave"),x+50,y+608,287,60)
         if net.authority():btn("start",tr2("ЕЩЁ РАЗ","PLAY AGAIN"),x+497,y+608,423,60,1)
         else:right(tr2("Ожидаем хоста","Waiting for host"),x+450,y+647,456,24,MINT)

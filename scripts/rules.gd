@@ -20,7 +20,7 @@ func add_points(n,message,id=1,air=false):
 
 func midnight_tick():
     if popped>=GOAL and stored>=STOWED:
-        link.distribute("finish",[])
+        link.distribute("finish",[Prefs.WIN_XP])
         return
     # Add a new citizen away from players, leaving existing bodies intact.
     if game_clock<next_arrival or arrivals.size()>=mini(popped,GOAL-city.locals.size()):return
@@ -59,6 +59,7 @@ func tick_round():
 
 func damage_for(u,melee,distance):
     var base=15. if melee else clampf(100.-(distance-8.)*3.,12.,100.)
+    if not melee and u.popper!=0:base=55. if u.popper==1 else 28.
     return roundi(base*(1.+.25*u.levels[0]))
 
 func harm_player(id,amount,source):
@@ -170,7 +171,8 @@ func player_shot(origin,dir,ads,melee=false):
 func host_shot(id,flags,origin,dir):
     var u=units[id]
     var melee=bool(flags&8)
-    if game_clock-u.last_fire<(.292 if melee else .566) or u.hold>=0 or u.bench>=0:return
+    var style=Prefs.POPPERS[u.popper]
+    if game_clock-u.last_fire<(.292 if melee else style.interval*.78) or u.hold>=0 or u.bench>=0:return
     if dir.length_squared()<.85 or dir.length_squared()>1.16 or u.car>=0 and melee:return
     if u.car>=0:origin=eye(u)
     elif origin.distance_to(eye(u))>2.65:return
@@ -184,6 +186,7 @@ func host_shot(id,flags,origin,dir):
     var movement=(1. if flags&4 else 0.)+(1.42 if air else 0.)
     var jitter=Vector2.from_angle(randf()*TAU)*randf_range(.006,.039)*movement
     var spread=(.039 if ads else .083)+.062*movement
+    spread*=style.spread
     if melee:
         spread=.276
         jitter=Vector2.ZERO
@@ -193,9 +196,9 @@ func host_shot(id,flags,origin,dir):
     var contact=Vector3.ZERO
     var normal=Vector3.ZERO
     var success=false
-    var shots=9 if melee else 13
+    var shots=9 if melee else style.rays
     for i in shots:
-        var off=jitter+Vector2.from_angle(i*2.39)*sqrt(i/float(shots-1))*spread
+        var off=jitter+Vector2.from_angle(i*2.39)*sqrt(i/float(maxi(1,shots-1)))*spread
         var vec=(dir+basis.x*off.x+basis.y*off.y).normalized()
         var q=PhysicsRayQueryParameters3D.create(origin,origin+vec*(2.14 if melee else 62.),71)
         if u.car>=0:q.exclude=[city.cars[u.car].get_rid()]
@@ -507,6 +510,11 @@ func receive_event(type,data):
                 Prefs.reward(0,xp_last)
                 announce(Prefs.loc(data[7],"Nice one!")+"    +"+str(data[4]))
                 if combo in [3,6,9,12]:Sound.ui("combo",-11.,1.+.025*combo)
+        "loadout":
+            var id=data[0]
+            if not units.has(id):return
+            units[id].popper=data[1]
+            if avatars.has(id):avatars[id][1].style_pop(data[1])
         "pop":
             pop_effects+=1
             var id=data[0]
@@ -514,7 +522,7 @@ func receive_event(type,data):
             if id!=link.me:
                 if avatars.has(id):avatars[id][1].recoil=1.
                 if not data[5]:
-                    Sound.at("blast",data[1],-2.)
+                    Sound.at("blast",data[1],-2.,Prefs.POPPERS[units[id].popper].pitch if units.has(id) else 1.)
                     fx.spray(data[1]+data[2]*.94,data[2],"pop",30,.86)
                     fx.spray(data[1]+data[2]*.94,Vector3.UP,"puff",9,.73)
             if data[4]!=Vector3.ZERO:
@@ -607,7 +615,11 @@ func receive_event(type,data):
                 player.gun.visible=index<0 and not player.bare
                 player.hands.visible=index<0 and player.bare
         "finish":
+            if finished:return
             finished=true
+            if round_mode==Prefs.MIDNIGHT and not data.is_empty():
+                win_xp=Prefs.WIN_XP
+                Prefs.cfg.lvl_xp+=win_xp
             player.disabled=true
             Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
             Sound.ui("victory" if points>0 else "timeout")
@@ -687,6 +699,7 @@ func seat_event(id,idx,role,where,yaw):
             rider=Cast.new()
             stage.add_child(rider)
             rider.create(32+units[id].uid,true)
+            rider.style_pop(units[id].popper)
             rider.scale=Vector3.ONE*.864
         player.gun.reparent(riding,false)
         # Keep the camera model clear of the roof when looking down.

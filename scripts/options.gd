@@ -3,6 +3,22 @@ extends Node
 const QUALITY = ["Низкая", "Средняя", "Высокая", "Ультра"]
 const SIZES = [Vector2i(1024,576),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
 const MAPS = ["Переполох"]
+const WIN_XP=1000
+const POPPERS=[
+    {"ru":"Дробаш","en":"Shotgun","level":1,"xp":0,"size":6,"interval":.72,"rays":13,"spread":1.,"pitch":1.},
+    {"ru":"Пистолет","en":"Pistol","level":10,"xp":2000,"size":12,"interval":.32,"rays":1,"spread":.1,"pitch":1.42},
+    {"ru":"Пулемёт","en":"Machine gun","level":20,"xp":6000,"size":36,"interval":.14,"rays":3,"spread":.48,"pitch":1.17}
+]
+
+func level():
+    var xp=cfg.lvl_xp
+    return 1+xp*9/2000 if xp<2000 else mini(20,10+(xp-2000)/400)
+
+func allowed_pop(index,xp):
+    return index if index>=0 and index<POPPERS.size() and xp>=POPPERS[index].xp else 0
+
+func pop_name(index):
+    return POPPERS[index][cfg.locale]
 const BINDINGS = {
     "north":KEY_W,"south":KEY_S,"west":KEY_A,"east":KEY_D,
     "sprint":KEY_SHIFT,"jump":KEY_SPACE,"duck":KEY_CTRL,"blast":-1,"aim":-2,
@@ -48,7 +64,7 @@ var cfg = {
     "volume": 78, "music": 35, "voices": 92, "sens": 45, "fov": 76,
     "fps": false, "bob": 70, "captions": true, "invert": false,"pad_sens":48,
     "map":0, "mode":0, "hour":14, "day_cycle":true, "nickname":"Пельмень", "port":27842,
-    "wallet":0, "total_xp":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
+    "wallet":0, "total_xp":0, "lvl_xp":0, "popper":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
     "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
     "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true, "difficulty":1
 }
@@ -73,6 +89,8 @@ func _ready():
     cfg.hour=clampi(int(cfg.hour),0,23)
     cfg.mode=clampi(cfg.mode,0,MODES.size()-1)
     cfg.difficulty=clampi(cfg.difficulty,0,DIFFICULTY.size()-1)
+    cfg.lvl_xp=maxi(0,cfg.lvl_xp)
+    cfg.popper=allowed_pop(cfg.popper,cfg.lvl_xp)
     cfg.port=clampi(cfg.port,1024,65535)
     cfg.fov=clampi(cfg.fov,58,102)
     cfg.sens=clampi(cfg.sens,3,100)

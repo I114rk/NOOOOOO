@@ -1,5 +1,5 @@
 extends "res://ui/painter.gd"
-const VERSION="BETA 11   /   PC"
+const VERSION="BETA 12   /   PC"
 var stick_dir=Vector2.ZERO
 var repeat_at=0.
 const KEYS_RU=["Вперёд","Назад","Влево","Вправо","Бег","Прыжок / тормоз","Присесть","Выстрел / удар","Прицел / блок","Перезарядка","Действие / выход","Осмотр","Убрать / достать","Говорить","Гудок","Камера машины","Улучшения","Карта и метки","Счёт","Найти утку","На площадь · держать"]
@@ -289,6 +289,15 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if id.begins_with("popper_") and page=="lobby" and not net.live:
+        var index=int(id.trim_prefix("popper_"))
+        if Prefs.allowed_pop(index,Prefs.cfg.lvl_xp)!=index:
+            note(tr2("Осталось побед в «До полуночи»: %d","Till Midnight wins needed: %d")%ceili((Prefs.POPPERS[index].xp-Prefs.cfg.lvl_xp)/float(Prefs.WIN_XP)))
+            return
+        Prefs.cfg.popper=index
+        Prefs.save()
+        Sound.ui("latch")
+        return
     if id.begins_with("meal_") and page=="store" and not game.menu_mode:
         net.request(game.FOOD,int(id.trim_prefix("meal_")))
         return

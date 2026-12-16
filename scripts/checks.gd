@@ -43,6 +43,8 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--loadout" in args:
+        await loadout()
     elif "--midnight" in args:
         await midnight()
     elif "--routes" in args:
@@ -442,6 +444,7 @@ func pair():
         await delay(.53)
         check(net.pvp,"host enabled PvP")
         var victim=game.units[peer_id]
+        check(victim.popper==2 and game.units[1].popper==0,"independent loadouts")
         var from=game.eye(game.units[1])
         game.host_shot(1,1,from,from.direction_to(game.eye(victim)))
         check(victim.hp==0,"host hit guest")
@@ -449,6 +452,8 @@ func pair():
         await delay(.24)
         game.time_left=.33
     else:
+        Prefs.cfg.lvl_xp=6000
+        await hit("popper_2")
         check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
         check(absf(game.env.hour-21.)<.47,"night selected")
         check(net.pvp,"guest received PvP")
@@ -456,9 +461,11 @@ func pair():
         check(net.difficulty==2,"host difficulty")
         check(await wait_for(func():return game.units[net.me].hp==0,2400),"guest down")
         check(await wait_for(func():return game.units[net.me].hp==100,4200),"guest back")
+        check(game.player.gun.ammo==36,"loadout survives respawn")
     check(game.ducks==0 and game.drive_id<0,"clean restart")
     check(game.city.fallen.is_empty(),"fixture reset in second round")
     check(await wait_for(func():return game.finished and ui.page=="result",5500),"round over")
+    check(game.win_xp==0,"timed round gives no completion XP")
     await snap("netresult")
     if local_host:
         await delay(.58)
@@ -860,6 +867,50 @@ func effects():
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
 
+func loadout():
+    await hit("play")
+    await hit("kind-")
+    await snap("loadout")
+    await hit("popper_1")
+    check(Prefs.cfg.popper==0 and Prefs.level()==1,"locked at level one")
+    for win in range(1,7):
+        if win==3:await hit("popper_1")
+        if win==6:await hit("popper_2")
+        await hit("start")
+        await physics(5)
+        var gun=game.player.gun
+        check(gun.variant_id==(0 if win<=2 else 1),"equipped before win "+str(win))
+        if win==3:
+            await snap("pistol")
+            check(gun.ammo==12 and gun.fire(),"pistol selected")
+            gun.reload()
+            await physics(88)
+            check(gun.ammo==12 and not gun.fill,"pistol reload")
+        game.popped=game.GOAL
+        game.stored=game.STOWED
+        await physics(3)
+        game.receive_event("finish",[1000])
+        check(Prefs.cfg.lvl_xp==win*1000,"single award "+str(win))
+        if win==2 or win==6:
+            check(Prefs.level()==(10 if win==2 else 20),"unlock level")
+            await snap("win_"+str(win))
+        await hit("leave")
+        await hit("play")
+    await hit("popper_2")
+    await snap("all_unlocked")
+    await hit("start")
+    await physics(20)
+    var rapid=game.player.gun
+    check(rapid.ammo==36,"rapid selected")
+    await snap("rapid")
+    Input.action_press("blast")
+    await physics(40)
+    Input.action_release("blast")
+    check(rapid.ammo<=32 and game.pop_effects>=4,"rapid fire")
+    rapid.reload()
+    await physics(100)
+    check(rapid.ammo==36 and not rapid.fill,"rapid refill")
+
 func midnight():
     await hit("play")
     await hit("kind-")
@@ -923,6 +974,7 @@ func midnight():
     net.distribute("cargo",[39,civilians[39]])
     await physics(3)
     check(game.finished and ui.page=="result","win after 40 stored")
+    check(Prefs.cfg.lvl_xp==1000 and game.win_xp==1000,"midnight completion XP")
     await snap("midnight_win")
     net.start_round()
     await physics(4)

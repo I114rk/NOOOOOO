@@ -3,10 +3,10 @@ extends Node
 const Invite=preload("res://scripts/invite.gd")
 const Router=preload("res://scripts/router.gd")
 const Voice=preload("res://scripts/talk.gd")
-const BUILD=10011
+const BUILD=10012
 const DISCOVERY=27843
 const MAX_PLAYERS=8
-const LABEL="NEEEET_10011"
+const LABEL="NEEEET_10012"
 enum {OFF,HOST,JOINING,CLIENT}
 var mode=OFF
 var game
@@ -444,14 +444,15 @@ func launch(round_id:int,h:float,day:bool,rules:int,time:float):
     live=true
     incoming_seq.clear()
     game.new_round(h,day,rules,time)
-    prepared.rpc_id(1,epoch)
+    prepared.rpc_id(1,epoch,Prefs.cfg.popper,Prefs.cfg.lvl_xp)
     notify_refresh()
 
 @rpc("any_peer","call_remote","reliable",0)
-func prepared(round_id:int):
+func prepared(round_id:int,popper:int,xp:int):
     var id=multiplayer.get_remote_sender_id()
     if mode!=HOST or not live or epoch!=round_id or not members.has(id) or active.has(id):return
     active[id]=true
+    distribute("loadout",[id,Prefs.allowed_pop(popper,xp)])
     game.send_world(id)
     notify_refresh()
 

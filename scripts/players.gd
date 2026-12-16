@@ -77,6 +77,7 @@ var round_mode=0
 const GOAL=120
 const STOWED=GOAL/3
 var day_number=1
+var win_xp=0
 var popped=0
 var stored=0
 var arrivals={}
@@ -105,6 +106,7 @@ var duration=0.
 var nicknames=[]
 
 func reset_objective():
+    win_xp=0
     day_number=1
     popped=0
     stored=0
@@ -134,6 +136,7 @@ func create_unit(id):
         "empty":false,"car":-1,"role":0,"hold":-1,"bench":-1,"score":0,"xp":0,"chain":0,"until":0.,
         "stolen":[],"last_fire":-2.,"last_horn":-2.,"soda":0.,"healing":0,"heal_at":0.,"id":id,"ready":id==link.me,
         "hp":100,"max_hp":100,"respawn":0.,"safe_until":0.,"levels":[0,0,0,0],"seat_pose":0,
+        "popper":Prefs.cfg.popper if id==link.me else 0,
         "uid":clampi(i,0,7),"pose_time":-1.,"tag":link.members[id],"revision":0}
 
 func clear_players():
@@ -316,6 +319,7 @@ func send_world(id):
         if a.rig.flail:people.append([a.idx,a.rig.hip_world(),a.hp])
     for uid in units:
         var u=units[uid]
+        if uid!=id:link.direct(id,"loadout",[uid,u.popper])
         ranks.append([uid,u.score,u.xp,u.car,u.role,u.hold,u.bench,u.pos,u.yaw,u.hp,u.max_hp])
     link.direct(id,"baseline",[taken,broken,people,ranks,ducks,env.hour,time_left,found.keys()])
     for car in city.cars:

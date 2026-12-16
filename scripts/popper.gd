@@ -1,8 +1,9 @@
 extends Node3D
 # A toy confetti pump. All first-person animation is local to the camera.
 const Curves=preload("res://animations/pop_curves.gd")
-const CAPACITY=6
-var ammo=CAPACITY
+var variant_id=-1
+var profile=Prefs.POPPERS[0]
+var ammo=6
 var busy=0.
 var fill=false
 var requested=false
@@ -84,7 +85,11 @@ func _ready():
     reset()
 
 func reset():
-    ammo=CAPACITY
+    if variant_id!=Prefs.cfg.popper:
+        variant_id=Prefs.cfg.popper
+        profile=Prefs.POPPERS[variant_id]
+        Art.pop_style(body,variant_id,true)
+    ammo=profile.size
     stop_anim()
     requested=false
     fill=false
@@ -118,8 +123,8 @@ func peek():
     Sound.ui("latch",-14.,1.24)
 
 func reload():
-    if ammo<CAPACITY and not fill:requested=true
-    elif ammo==CAPACITY and busy<=0.:Sound.ui("latch",-14.,1.2)
+    if ammo<profile.size and not fill:requested=true
+    elif ammo==profile.size and busy<=0.:Sound.ui("latch",-14.,1.2)
 
 func start_fill():
     stop_anim()
@@ -141,33 +146,34 @@ func fire() -> bool:
     fill=false
     load_weight=0.
     ammo-=1
-    busy=.72
+    busy=profile.interval
     cycle_step=0
     flash=.086
     anim.play("Pop")
     fire_num+=1
-    Sound.at("blast",spout.global_position,-.4,randf_range(.94,1.06))
+    Sound.at("blast",spout.global_position,[-.4,-3.,-6.][variant_id],profile.pitch*randf_range(.96,1.04))
     return true
 
 func physics(dt):
     busy=maxf(0.,busy-dt)
     if requested and busy<=0. and not fill:start_fill()
     var anim_dt=dt*(1.+.19*Prefs.cfg.perks[3]) if fill else dt
-    anim.advance(anim_dt)
+    if fill:anim_dt/=[1.,2.,3.][variant_id]
+    anim.advance(anim_dt*(.72/profile.interval if busy>0. and not fill else 1.))
     if inspect and not anim.is_playing():stop_anim()
     if fill:
         remaining-=anim_dt
         if remaining<.235 and not load_tick:
             load_tick=true
-            ammo=mini(ammo+1,CAPACITY)
-            Sound.at("insert",global_position,-7.,.92+ammo*.034)
+            ammo=mini(ammo+1,profile.size) if variant_id==0 else profile.size
+            Sound.at("insert",global_position,-7.,.92+ammo*.204/profile.size)
         if remaining<=0.:
-            if ammo>=CAPACITY:
+            if ammo>=profile.size:
                 fill=false
                 stop_anim()
                 Sound.at("latch",global_position,-9.,1.11)
             else:start_fill()
-    if busy>0.:
+    if busy>0. and variant_id==0:
         if cycle_step==0 and busy<.53:
             cycle_step=1
             Sound.at("slide0",global_position,-6.)
@@ -241,6 +247,6 @@ func pose(dt,speed,cycle,ads,land):
     left.rotation=Vector3(.019,.14,-.27)*t
     sleeve(hand_a,Vector3(-.42,-.75,-.126))
     sleeve(hand_b,Vector3(.47,-.75,-.09))
-    needle.rotation.z=lerp_angle(needle.rotation.z,1.924-3.85*ammo/float(CAPACITY)-.53*kick,1.-exp(-dt*18.))
-    for i in cases.size():cases[i].visible=i<ceili(ammo*.5)
+    needle.rotation.z=lerp_angle(needle.rotation.z,1.924-3.85*ammo/float(profile.size)-.53*kick,1.-exp(-dt*18.))
+    for i in cases.size():cases[i].visible=variant_id==0 and i<ceili(ammo*.5)
     spare.visible=fill and not load_tick

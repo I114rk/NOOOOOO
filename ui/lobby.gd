@@ -60,23 +60,34 @@ func lobby_page():
     right("%d  /  %d"%[net.members.size(),net.MAX_PLAYERS],b+355,y+165,173,23,MINT,HEAD)
     var row=0
     for id in net.members:
-        var py=y+191+row*42
+        var py=y+180+row*29
         var you=id==net.me
         var noisy=net.voice.in_chat.has(id) or (you and net.voice.talking)
-        rect(b,py,528,38,MID if you else NAVY,8)
-        draw_circle(Vector2(b+19,py+19),6.4,MINT if noisy else (GOLD if id==1 else SKY))
-        text(net.members[id],b+40,py+27,21,PAPER,Art.font_bold,277)
+        rect(b,py,528,27,MID if you else NAVY,8)
+        draw_circle(Vector2(b+19,py+14),5,MINT if noisy else (GOLD if id==1 else SKY))
+        text(net.members[id],b+40,py+21,19,PAPER,Art.font_bold,277)
         var tag=tr2("ХОСТ","HOST") if id==1 else ""
         if you:tag+=tr2("   ВЫ","   YOU")
         if noisy:tag=tr2("ГОВОРИТ","TALKING")
-        right(tag,b+318,py+26,194,17,MINT if noisy else GOLD,HEAD)
+        right(tag,b+318,py+20,194,17,MINT if noisy else GOLD,HEAD)
         row+=1
     if row<3:
         var hint_text=tr2("Пригласите друзей или начните соло.","Invite friends or play solo.") if off else tr2("Ожидаем друзей…","Waiting for friends…")
-        center(hint_text,b,y+357,528,23,SKY)
+        center(hint_text,b,y+282,528,21,SKY)
         if net.hosting():
-            center(net.room_code(),b,y+409,528,29,GOLD,HEAD)
-            center(tr2("Интернет","Internet") if net.external_code()!="" else tr2("Локальная сеть","Local network"),b,y+445,528,20,SKY)
+            center(net.room_code(),b,y+333,528,29,GOLD,HEAD)
+            center(tr2("Интернет","Internet") if net.external_code()!="" else tr2("Локальная сеть","Local network"),b,y+369,528,20,SKY)
+        elif off:
+            center(tr2("«До полуночи»: +1000 LVL XP за победу","Till Midnight: +1000 LVL XP per win"),b,y+337,528,21,MINT)
+    text(tr2("Оружие","Loadout"),b,y+439,23,PAPER,HEAD)
+    right(tr2("Ур. %d","Lv. %d")%Prefs.level()+"   ·   %d LVL XP"%Prefs.cfg.lvl_xp,b+150,y+439,378,20,GOLD,HEAD)
+    for i in Prefs.POPPERS.size():
+        var item=Prefs.POPPERS[i]
+        var locked=Prefs.cfg.lvl_xp<item.xp
+        var left=b+i*179
+        btn("popper_"+str(i),Prefs.pop_name(i),left,y+451,170,47,1 if Prefs.cfg.popper==i else (3 if locked else 0),20)
+        var desc=tr2("Ур. %d · %d XP","Lv. %d · %d XP")%[item.level,item.xp] if locked else tr2(["Залп","Точный","Очередь"],["Burst","Precision","Rapid"])[i]+" · %d"%item.size
+        center(desc,left,y+524,170,16,SKY if locked else MINT,HEAD)
     if host:
         if off:
             btn("invite",tr2("Пригласить друзей","Invite friends"),b,y+550,260,58,2,22)

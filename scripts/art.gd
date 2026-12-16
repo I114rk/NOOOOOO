@@ -44,6 +44,28 @@ func model(id:String,parent:Node,pos=Vector3.ZERO,paint="",hud=false) -> MeshIns
     parent.add_child(m)
     return m
 
+func pop_style(root,index,hud=false):
+    root.scale=[Vector3.ONE,Vector3(.82,.88,.57),Vector3(1.12,1.,1.08)][index]
+    var old=root.get_node_or_null("Confetti")
+    if old:
+        root.remove_child(old)
+        old.queue_free()
+    if index==0:return
+    var trim=Node3D.new()
+    trim.name="Confetti"
+    root.add_child(trim)
+    if index==1:
+        box(trim,Vector3(.129,.05,.38),Vector3(0,.085,-.166),surface("21ccbe",.3,.24),hud)
+        for i in 3:
+            box(trim,Vector3(.133,.055,.028),Vector3(0,.085,-.05-.053*i),surface("ffdd66"),hud)
+    else:
+        for side in [-1,1]:
+            var drum=solid(trim,round_mesh(.137,.29),Vector3(.112*side,-.01,-.28),surface("804de0",.33,.21),hud)
+            drum.scale.x=.65
+            for i in 6:
+                var p=Vector3(.197*side,cos(i*PI/3.)*.063,-.28+sin(i*PI/3.)*.063)
+                solid(trim,round_mesh(.021,.042),p,surface("ffdc48",.3,.1,.3),hud)
+
 func surface(color,rough=.72,metal=0.,glow=0.) -> StandardMaterial3D:
     var key=str(color,"_",rough,"_",metal,"_",glow)
     if not styles.has(key):
