@@ -1,5 +1,7 @@
 extends "res://ui/painter.gd"
-const VERSION="BETA 12   /   PC"
+const VERSION="BETA 13   /   PC"
+var title_taps=0
+var last_tap=-10.
 var stick_dir=Vector2.ZERO
 var repeat_at=0.
 const KEYS_RU=["Вперёд","Назад","Влево","Вправо","Бег","Прыжок / тормоз","Присесть","Выстрел / удар","Прицел / блок","Перезарядка","Действие / выход","Осмотр","Убрать / достать","Говорить","Гудок","Камера машины","Улучшения","Карта и метки","Счёт","Найти утку","На площадь · держать"]
@@ -16,6 +18,8 @@ func _ready():
     make_entry("nick",tr2("Как вас зовут?","Nickname"),16)
     make_entry("join",tr2("Код или IP:порт","Code or IP:port"),65)
     make_entry("port","27842",5)
+    make_entry("bonus","",64)
+    edit.bonus.secret=true
     net.status.connect(note)
     net.changed.connect(room_event)
 
@@ -35,6 +39,8 @@ func _process(dt):
     queue_redraw()
 
 func open(id):
+    title_taps=0
+    edit.bonus.clear()
     if net.voice.testing or id=="general":net.voice.stop_mic()
     if id=="general":net.voice.refresh_devices()
     if page=="join" and id!="join":net.stop_browse()
@@ -55,6 +61,10 @@ func open(id):
     bounds.clear()
     slides.clear()
     hide_entries()
+    if id=="bonus":
+        edit.bonus.placeholder_text=tr2("Введите код","Enter code")
+        field("bonus",size.x*.5-272,size.y*.5-36,544)
+        edit.bonus.grab_focus()
     if id=="title" and game.env:game.env.set_time(14.,false)
     if id=="lobby":
         edit.nick.editable=true
@@ -78,6 +88,7 @@ func back_page():
         return
     match page:
         "title":ask_exit=true
+        "bonus":open("title")
         "general","controls":
             Prefs.save()
             open(returning)
@@ -188,6 +199,9 @@ func input_event(e):
     if page=="game" or page=="load":return false
     if e is InputEventKey and e.pressed and not e.echo:
         if e.keycode==KEY_ESCAPE:
+            if page=="bonus":
+                back_page()
+                return true
             if focused():
                 if edit.nick.has_focus():commit_nick()
                 else:get_viewport().gui_release_focus()
@@ -214,6 +228,7 @@ func input_event(e):
             if key_focus!="":click(key_focus)
             elif ask_exit:click("quit")
             elif page=="title":click("play")
+            elif page=="bonus":click("redeem")
             elif page=="lobby" and net.authority():click("start")
             elif page=="join" and not net.joining():click("connect")
             return true
@@ -289,9 +304,25 @@ func copy_code(code):
 
 func click(id):
     if id=="":return
+    if id=="logo" and page=="title" and not ask_exit:
+        title_taps=title_taps+1 if now-last_tap<2. else 1
+        last_tap=now
+        Sound.ui("latch",-13.,.9+.1*title_taps)
+        if title_taps==5:open("bonus")
+        return
+    if id=="redeem" and page=="bonus":
+        if Prefs.redeem(edit.bonus.text):
+            open("title")
+            Sound.ui("collect")
+            note(tr2("Всё оружие открыто! Выбери его в «Играть».","All weapons unlocked! Choose one in Play."))
+        else:
+            note(tr2("Неверный код","Invalid code"))
+            edit.bonus.grab_focus()
+            edit.bonus.select_all()
+        return
     if id.begins_with("popper_") and page=="lobby" and not net.live:
         var index=int(id.trim_prefix("popper_"))
-        if Prefs.allowed_pop(index,Prefs.cfg.lvl_xp)!=index:
+        if Prefs.allowed_pop(index,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)!=index:
             note(tr2("Осталось побед в «До полуночи»: %d","Till Midnight wins needed: %d")%ceili((Prefs.POPPERS[index].xp-Prefs.cfg.lvl_xp)/float(Prefs.WIN_XP)))
             return
         Prefs.cfg.popper=index
@@ -391,6 +422,15 @@ func click(id):
         "quit":game.quit_game()
         "stay":ask_exit=false
 
+func bonus_page():
+    shade()
+    var x=size.x*.5-312
+    var y=size.y*.5-150
+    rect(x,y,624,300,INK,24)
+    center(tr2("Секретный код","Secret code"),x+40,y+74,544,36,PAPER,Art.font_title)
+    btn("redeem",tr2("Активировать","Redeem"),x+274,y+202,310,60,1)
+    btn("back",tr2("Назад","Back"),x+40,y+202,218,60)
+
 func title_page():
     left_shade()
     var y=size.y*.5-311.
@@ -407,6 +447,7 @@ func title_page():
     menu_item("general",tr2("НАСТРОЙКИ","SETTINGS"),x,y+428)
     menu_item("exit",tr2("ВЫХОД","EXIT"),x,y+506)
     profile()
+    hot("logo",x-18,y+36,Art.font_title.get_string_size("НЕЕЕЕТ!",HORIZONTAL_ALIGNMENT_LEFT,-1,101).x+30,139)
     text(tr2("Соло или с друзьями   /   до 8 игроков","Play solo or bring friends   /   up to 8 players"),x,size.y-52,21,SKY,Art.font_bold,515,HORIZONTAL_ALIGNMENT_LEFT,3)
     if ask_exit:
         bounds.clear()

@@ -14,8 +14,14 @@ func level():
     var xp=cfg.lvl_xp
     return 1+xp*9/2000 if xp<2000 else mini(20,10+(xp-2000)/400)
 
-func allowed_pop(index,xp):
-    return index if index>=0 and index<POPPERS.size() and xp>=POPPERS[index].xp else 0
+func allowed_pop(index,xp,unlocked):
+    return index if index>=0 and index<POPPERS.size() and (unlocked or xp>=POPPERS[index].xp) else 0
+
+func redeem(value:String):
+    if value.strip_edges().sha256_text()!="ca6d5126ad950534f525fa588e0bf807950dd5db7968232366266f5cc636cbe0":return false
+    cfg.all_poppers=true
+    save()
+    return true
 
 func pop_name(index):
     return POPPERS[index][cfg.locale]
@@ -64,7 +70,7 @@ var cfg = {
     "volume": 78, "music": 35, "voices": 92, "sens": 45, "fov": 76,
     "fps": false, "bob": 70, "captions": true, "invert": false,"pad_sens":48,
     "map":0, "mode":0, "hour":14, "day_cycle":true, "nickname":"Пельмень", "port":27842,
-    "wallet":0, "total_xp":0, "lvl_xp":0, "popper":0, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
+    "wallet":0, "total_xp":0, "lvl_xp":0, "popper":0, "all_poppers":false, "perks":[0,0,0,0], "locale":"ru", "bindings":{},
     "voice_chat":true, "receive":90, "gain":100, "device":"Default", "profile":0,
     "records":[0,0], "tour":[0,0], "hints":true, "blood":true, "police":true, "difficulty":1
 }
@@ -90,7 +96,7 @@ func _ready():
     cfg.mode=clampi(cfg.mode,0,MODES.size()-1)
     cfg.difficulty=clampi(cfg.difficulty,0,DIFFICULTY.size()-1)
     cfg.lvl_xp=maxi(0,cfg.lvl_xp)
-    cfg.popper=allowed_pop(cfg.popper,cfg.lvl_xp)
+    cfg.popper=allowed_pop(cfg.popper,cfg.lvl_xp,cfg.all_poppers)
     cfg.port=clampi(cfg.port,1024,65535)
     cfg.fov=clampi(cfg.fov,58,102)
     cfg.sens=clampi(cfg.sens,3,100)

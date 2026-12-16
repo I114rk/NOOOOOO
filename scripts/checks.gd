@@ -43,6 +43,8 @@ func begin():
     if "--host-test" in args or "--client-test" in args:
         if "--rejoin" in args:await rejoin()
         else:await pair()
+    elif "--bonus" in args:
+        await bonus()
     elif "--loadout" in args:
         await loadout()
     elif "--midnight" in args:
@@ -452,7 +454,7 @@ func pair():
         await delay(.24)
         game.time_left=.33
     else:
-        Prefs.cfg.lvl_xp=6000
+        Prefs.cfg.all_poppers=true
         await hit("popper_2")
         check(await wait_for(func():return net.live and game.round_mode==1,5600),"replay")
         check(absf(game.env.hour-21.)<.47,"night selected")
@@ -866,6 +868,31 @@ func effects():
         check(paint.active_count==0 and paint.drops.is_empty(),"all marks expired")
     game.back()
     check(paint.active_count==0 and paint.drops.is_empty(),"effects reset")
+
+func bonus():
+    for i in 4:await hit("logo")
+    check(ui.page=="title","four taps")
+    await hit("logo")
+    check(ui.page=="bonus" and ui.edit.bonus.has_focus(),"five taps and focus")
+    await snap("bonus")
+    ui.edit.bonus.text="invalid"
+    await hit("redeem")
+    check(not Prefs.cfg.all_poppers and ui.page=="bonus","reject invalid")
+    await shortcut(KEY_ESCAPE)
+    check(ui.page=="title" and not ui.edit.bonus.visible,"cancel")
+    for i in 5:await hit("logo")
+    var code=OS.get_environment("NEEEET_QA_CODE")
+    for ch in code:await shortcut(KEY_K,ch.unicode_at(0))
+    await shortcut(KEY_ENTER)
+    check(ui.page=="title" and Prefs.cfg.all_poppers and ui.edit.bonus.text=="","submit and clear")
+    if not Prefs.cfg.all_poppers:return
+    await hit("play")
+    for i in [1,2]:
+        await hit("popper_"+str(i))
+        check(Prefs.cfg.popper==i and Prefs.cfg.lvl_xp==0 and Prefs.level()==1,"bonus without XP")
+    await hit("start")
+    await physics(4)
+    check(game.player.gun.variant_id==2,"bonus equipped")
 
 func loadout():
     await hit("play")

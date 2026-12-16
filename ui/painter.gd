@@ -250,6 +250,7 @@ func submit(_s,id):
     if id=="nick":commit_nick()
     if id=="join":call("click","connect")
     if id=="port":commit_port()
+    if id=="bonus":call("click","redeem")
 
 func commit_nick():
     if not edit.has("nick"):return

@@ -15,6 +15,7 @@ func _draw():
         return
     match page:
         "title":title_page()
+        "bonus":bonus_page()
         "lobby":lobby_page()
         "invite":invite_page()
         "join":join_page()
@@ -234,7 +235,7 @@ func scores(done):
         if game.win_xp:
             var reward="+%d LVL XP  ·  "%game.win_xp+tr2("Ур. %d","Lv. %d")%Prefs.level()
             for i in [1,2]:
-                if Prefs.cfg.lvl_xp==Prefs.POPPERS[i].xp:reward+=tr2("  ·  Открыто: ","  ·  Unlocked: ")+Prefs.pop_name(i)
+                if not Prefs.cfg.all_poppers and Prefs.cfg.lvl_xp==Prefs.POPPERS[i].xp:reward+=tr2("  ·  Открыто: ","  ·  Unlocked: ")+Prefs.pop_name(i)
             center(reward,x+50,y+584,870,24,MINT,HEAD)
         btn("leave",tr2("В лобби","To lobby") if net.hosting() else tr2("Выйти","Leave"),x+50,y+608,287,60)
         if net.authority():btn("start",tr2("ЕЩЁ РАЗ","PLAY AGAIN"),x+497,y+608,423,60,1)

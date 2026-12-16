@@ -83,7 +83,7 @@ func lobby_page():
     right(tr2("Ур. %d","Lv. %d")%Prefs.level()+"   ·   %d LVL XP"%Prefs.cfg.lvl_xp,b+150,y+439,378,20,GOLD,HEAD)
     for i in Prefs.POPPERS.size():
         var item=Prefs.POPPERS[i]
-        var locked=Prefs.cfg.lvl_xp<item.xp
+        var locked=Prefs.allowed_pop(i,Prefs.cfg.lvl_xp,Prefs.cfg.all_poppers)!=i
         var left=b+i*179
         btn("popper_"+str(i),Prefs.pop_name(i),left,y+451,170,47,1 if Prefs.cfg.popper==i else (3 if locked else 0),20)
         var desc=tr2("Ур. %d · %d XP","Lv. %d · %d XP")%[item.level,item.xp] if locked else tr2(["Залп","Точный","Очередь"],["Burst","Precision","Rapid"])[i]+" · %d"%item.size
